@@ -78,7 +78,8 @@ plot_volts_ts <- function(m,
         pack_amps,
       'est. overvoltage * 10' = if (volts_per_cell)
         est_overvoltage * 10 / 96
-      else est_overvoltage * 10
+      else est_overvoltage * 10,
+      'LeafSpy SOC' = lSOC * 100
     )
   cat("Summary of lSOC:\n")
   print(summary(pd$lSOC))
@@ -94,14 +95,17 @@ plot_volts_ts <- function(m,
   pd <- pd |>
     select(date_time,
          'volts - 350',
-         'Est. OCV - 350',
+         # 'Est. OCV - 350',
          amps,
-         'est. overvoltage * 10'
+         # 'est. overvoltage * 10',
+         cp_m_v_diff,
+         'LeafSpy SOC'
   ) |>
     xts::as.xts()
 
   plot(
     pd,
+    type = "p",
     legend.loc = "top",
     main.timespan = FALSE,
     format.labels = "%Y-%m-%d %H:%M",

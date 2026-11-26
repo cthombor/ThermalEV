@@ -35,7 +35,8 @@ plot_log_ocv <- function(m,
            temp = pack_avg_temp,
            pred_temp = pred_pack_avg_temp,
            `pack_volts - 300` = pack_volts - 300,
-           `est_overvoltage * 10` = 10 * (pack_volts - est_ocv)
+           `est_overvoltage * 10` = 10 *
+             (pack_volts - est_ocv_from_pack_behaviour)
            ) |>
     select(date_time, `est_overvoltage * 10`,
            `pack_volts - 300`,

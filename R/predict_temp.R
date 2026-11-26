@@ -20,16 +20,20 @@
 #' @param tmodel a thmodel, or a csv from LeafSpy (default: log26Jan2026.csv)
 #' @param effective_pack_resistance in mOhms at 298.15K, == R1 + Rp
 #' @param arrhenius_resistance, Arrhenius coefficient for R1 + Rp
-#' @param entropic_heat in mV/K, reversible (entropic) heat
+#' @param entropic_h1 in V at 298.15K, reversible (entropic) heat for lower SOC
+#' @param entropic_v1 in V, pack voltage of the h1-h2 phase transition
+#' @param entropic_s1 0-1 dimensionless, SOC of the h1-h2 phase transition
+#' @param entropic_h2 in V at 298.15K, reversible, delta from h1
 #' @param polarisation_Rp in mOhms at 298.15K
 #' @param polarisation_R2 in mOhms at 298.15K
 #' @param arrhenius_R2, Arrhenius coefficient for R2
+#' @param impulse_frac, 0-1 dimensionless, to estimate impulse_q (trial)
 #' @param lambda1_polarisation in s, decay rate of non-Faradaic polarisation
 #' @param lambda2_polarisation in s, decay rate of Faradaic polarisation
 #' @param lambda_module_to_ambient in hours
 #' @param lambda_module_AC_to_ambient in hours
 #' @param fan_power in Watts
-#' @param COP dimensionless
+#' @param COP 0-5 dimensionless, heat pump performance
 #' @param heat_capacity in kJ/K
 #' @param gids_reserve dimensionless, gids available at lSOC == 0
 #' @param ocv_tbl maps lSOC or est_soc onto OCV, a 2-column tibble
@@ -54,9 +58,13 @@
 predict_temp <- function(tmodel = NULL,
                          effective_pack_resistance = NA,
                          arrhenius_resistance = NA,
-                         entropic_heat = NA,
+                         entropic_h1 = NA,
+                         entropic_v1 = NA,
+                         entropic_s1 = NA,
+                         entropic_h2 = NA,
                          polarisation_Rp = NA,
                          polarisation_R2 = NA,
+                         impulse_frac = 0.5, # trial
                          lambda1_polarisation = NA,
                          lambda2_polarisation = NA,
                          lambda_module_to_ambient = NA,
@@ -153,8 +161,14 @@ predict_temp <- function(tmodel = NULL,
     m$parameters$effective_pack_resistance <- effective_pack_resistance
   if (!is.na(arrhenius_resistance))
     m$parameters$arrhenius_resistance <- arrhenius_resistance
-  if (!is.na(entropic_heat))
-    m$parameters$entropic_heat <- entropic_heat
+  if (!is.na(entropic_h1))
+    m$parameters$entropic_h1 <- entropic_h1
+  if (!is.na(entropic_v1))
+    m$parameters$entropic_v1 <- entropic_v1
+  if (!is.na(entropic_s1))
+    m$parameters$entropic_s1 <- entropic_s1
+  if (!is.na(entropic_h2))
+    m$parameters$entropic_h2 <- entropic_h2
   if (!is.na(polarisation_Rp))
     m$parameters$polarisation_Rp <- polarisation_Rp
   if (!is.na(polarisation_R2))
@@ -181,7 +195,10 @@ predict_temp <- function(tmodel = NULL,
   # read a full set of params
   effective_pack_resistance <- m$parameters$effective_pack_resistance
   arrhenius_resistance <- m$parameters$arrhenius_resistance
-  entropic_heat <- m$parameters$entropic_heat
+  entropic_h1 <- m$parameters$entropic_h1
+  entropic_v1 <- m$parameters$entropic_v1
+  entropic_s1 <- m$parameters$entropic_s1
+  entropic_h2 <- m$parameters$entropic_h2
   polarisation_Rp <- m$parameters$polarisation_Rp
   polarisation_R2 <- m$parameters$polarisation_R2
   arrhenius_R2 <- m$parameters$arrhenius_R2
@@ -198,13 +215,16 @@ predict_temp <- function(tmodel = NULL,
   if (trace > 0) {
     cat(paste0("predict_temp:",
                " c = ", round(heat_capacity, 5),
-               ", eh = ", round(entropic_heat, 5),
+               ", eh1 = ", round(entropic_h1, 5),
+               ", ev1 = ", round(entropic_v1, 1),
+               ", es1 = ", round(entropic_s1, 3),
+               ", eh2 = ", round(entropic_h2, 5),
                ", R = ", round(effective_pack_resistance, 5),
                ", Rp = ", round(polarisation_Rp, 5),
                ", R2 = ", round(polarisation_R2, 5),
-               ", λp = ", round(lambda_module_to_ambient, 5), # passive cooling
+               ",\n λp = ", round(lambda_module_to_ambient, 5), # passive cooling
                ", λa = ", round(lambda_module_AC_to_ambient, 5), # active A/C
-               ",\n λt1 = ", round(lambda1_polarisation, 5),# RpC1 time-constant
+               ", λt1 = ", round(lambda1_polarisation, 5),# RpC1 time-constant
                ", λt2 = ", round(lambda2_polarisation, 5), # R2C2 time-constant
                ", fanp = ", round(fan_power, 5),
                ", COP = ", round(COP, 5),
@@ -463,7 +483,7 @@ predict_temp <- function(tmodel = NULL,
       #   f_ocv_to_dvdq(est_ocv_from_lSOC),
       # n.b. this is very inaccurate when driving (due to high-freq spikes in
       # pack_amps and pack_volts which are unrecorded in the 15-sec samplings)
-      est_ocv_delta = est_ocv_from_lSOC -
+      est_ocv_delta_from_lSOC = est_ocv_from_lSOC -
         lag(est_ocv_from_lSOC, default = first(est_ocv_from_lSOC)),
       # lSOC has high resolution, but drifts significantly between
       # recalibrations. This delta spikes every time lSOC is recalibrated, so
@@ -474,23 +494,24 @@ predict_temp <- function(tmodel = NULL,
       # polarisation currents and a pack temperature of 25 degrees. A more
       # accurate initial estimate could be made by temperature-correcting Reff
       # at the start of each predictive segment.
-
-      # est_ocv_from_pack_behaviour = pack_volts + cumsum(est_ocv_delta),
-      # an alternative estimate, but relies heavily on a numerical integration
-      # of f_ocv_to_dvdq() and is heavily biased by the starting pack_volts in
-      # each segment.
+      est_ocv_delta_from_pack_behaviour =
+        est_ocv_from_pack_behaviour -
+        lag(est_ocv_from_pack_behaviour,
+            default = first(est_ocv_from_pack_behaviour)),
 
       est_Joule_heating_amperage = pack_amps,
       # n.b. This sampled data includes ripples from the polarisation currents
       # which haven't yet been estimated.
+
+      est_entropic_heating_bursts = 0, # Ws of heat from phase changes
 
       # for an equivalent circuit (R1-(Rp//C1))//(R2-C2)
       est_polarisation_amperage_p = 0,
       # current attributed to a discharge or charge of C1
       est_polarisation_amperage_2 = 0,
       # current attributed to a discharge or charge of C2
-      est_voltage_C1 =
-        -pack_amps * polarisation_Rp / effective_pack_resistance,
+      est_voltage_C1 = est_ocv_from_pack_behaviour +
+        (- pack_amps) * polarisation_Rp / effective_pack_resistance,
       # voltage drop across C1, assuming no polarisation current
 
       # n.b. currents which charge the pack are negative, by Nissan convention
@@ -559,7 +580,7 @@ predict_temp <- function(tmodel = NULL,
         # segment in our first estimation of the temperature-corrected
         # equivalent resistances
 
-        eff_packr_tc = arr_factor * effective_pack_resistance,
+        eff_packr_tc = arr_factor * effective_pack_resistance, # in mOhms
 
         rp_tc = arr_factor * polarisation_Rp,
         # TODO: validate the temperature-corrected Rp using the same Arrhenius
@@ -593,14 +614,17 @@ predict_temp <- function(tmodel = NULL,
         ep2_tc = min(1.0, delta_t / l2_tc),
         # n.b. the effective resistance for lambda2_polarisation is r2
 
+        delta_pack_volts = pack_volts -
+          dplyr::lag(pack_volts, default = first(pack_volts)),
+
         delta_pack_amps = pack_amps -
           dplyr::lag(pack_amps, default = first(pack_amps)),
 
         mean_pack_amps = (
           pack_amps + dplyr::lag(pack_amps, default = first(pack_amps))
           ) / 2,
-        lag_delta_t = dplyr::lag(delta_t, default = NA),
-        lead_delta_t = dplyr::lead(delta_t, default = NA),
+        lag_delta_t = dplyr::lag(delta_t, default = 0),
+        lead_delta_t = dplyr::lead(delta_t, default = 0),
         sym_slope_pack_amps =
           (dplyr::lead(pack_amps, default = last(pack_amps)) -
            dplyr::lag(pack_amps, default = first(pack_amps))) /
@@ -610,7 +634,8 @@ predict_temp <- function(tmodel = NULL,
         # an assumption which is often violated esp. when the sampling interval
         # is 8 seconds (as in segments 803 and 804 of eNV50kWh.rda)
 
-        impulse_a = (pack_volts - est_ocv_from_pack_behaviour) / eff_packr_tc -
+        impulse_a =
+          - (pack_volts - est_ocv_from_pack_behaviour) / (eff_packr_tc / 1000) -
           pack_amps,
         # n.b. pack_volts responds immediately to changes in load, with impulses
         # causing polarisation currents which are buffered in the RC network of
@@ -622,24 +647,37 @@ predict_temp <- function(tmodel = NULL,
         # are occasionally corrected).
         impulse_a = if_else(is.na(impulse_a), 0, impulse_a),
         # n.b. zero impulse current at the start of a segment
-        impulse_q = impulse_a * delta_t,
-        impulse_q = if_else(is.na(impulse_q), 0, impulse_q),
+        impulse_q = impulse_frac * (- impulse_a) * lag_delta_t,
+        # estimated integral of -impulse_a over the previous timestep
+
+        impulse_q1 = (ep1_tc / (ep1_tc + ep2_tc)) * impulse_q,
+        # allocation of impulse joules to branch 1 of the EC
+        impulse_j1 = (r1_tc / 1000) * impulse_q1,
+        # resistive heating impulse on R1
+        impulse_q2 = impulse_q - impulse_q1,
+        impulse_j2 = (r2_tc / 1000) * (impulse_q2), # R2 impulse heating
 
         .before = pack_avg_temp
       ) |>
       ungroup()
 
     for (i in seq(nsegments)[which(!segexclude)]) {
-      ia <- logtibble$pack_amps[wstart[i]:wend[i]] # instantaneous amperage
-      iv <- logtibble$pack_volts[wstart[i]:wend[i]] # instantaneous voltage
 
-      si <- logtibble$sampling_interval[wstart[i]] # mean sampling interval
+      # we copy into per-segment vectors, to aid debugging
+      ia <- logtibble$pack_amps[wstart[i]:wend[i]] # instantaneous pack amperage
+      iv <- logtibble$pack_volts[wstart[i]:wend[i]] # instantaneous pack voltage
+      dv <- logtibble$delta_pack_volts[wstart[i]:wend[i]] # delta(pack voltage)
+      dt <- logtibble$delta_t[wstart[i]:wend[i]] # length of timestep, in s
+      lag_dt <- logtibble$lag_delta_t[wstart[i]:wend[i]] # prev timestep
       dq <- logtibble$delta_Q[wstart[i]:wend[i]] # delta of pack-charge, in As
-      dpa <- logtibble$delta_pack_amps[wstart[i]:wend[i]]
+      dpa <- logtibble$delta_pack_amps[wstart[i]:wend[i]] # delta of pack-amps
+      iq <- logtibble$impulse_q[wstart[i]:wend[i]] # total impulse charge
+      iq1 <- logtibble$impulse_q1[wstart[i]:wend[i]] # impulse charge into C1
+      iq2 <- logtibble$impulse_q2[wstart[i]:wend[i]] # impulse charge into C2
+      ij1 <- logtibble$impulse_j1[wstart[i]:wend[i]] # impulse heating R1
+      ij2 <- logtibble$impulse_j2[wstart[i]:wend[i]] # impulse heating R2
 
-      impulse_a <- logtibble$impulse_a[wstart[i]:wend[i]]
-      # current attributed to unsampled spikes or valleys in pack_amps
-      impulse_q <- - logtibble$impulse_q[wstart[i]:wend[i]]
+      # n.b. Our prefix "i" is intended to connote "instantaneous".
 
       reff <- logtibble$eff_packr_tc[wstart[i]:wend[i]] / 1000
       r1 <- logtibble$r1_tc[wstart[i]:wend[i]] / 1000
@@ -651,20 +689,22 @@ predict_temp <- function(tmodel = NULL,
       ep2 <- logtibble$ep2_tc[wstart[i]:wend[i]] # vector-valued
       ep3 <- ocv_relax * min(ep1, ep2) # scalar, as required by stats::filter()
       # temperature-adjusted lambdas (already converted to EMA parameters)
-
       # n.b. we use ep3 in a low-pass stats::filter() on ocv_prime,
       # to smooth its variations due to polarisation currents
 
-      # we copy into per-segment vectors, to aid debugging
       ocv <- logtibble$est_ocv_from_pack_behaviour[wstart[i]:wend[i]]
-      ocv_delta <- ocv - dplyr::lag(ocv, default = ocv[1]) +
-        logtibble$est_ocv_delta[wstart[i]:wend[i]]
+      ocv_delta_from_lSOC <-
+        logtibble$est_ocv_delta_from_lSOC[wstart[i]:wend[i]]
+      # TODO: determine if this is a reliable factor for estimating impulse_amps
+      ah <- logtibble$a_hr[wstart[i]:wend[i]]
+      bsoc <- logtibble$est_soc[wstart[i]:wend[i]]
 
       iac <- logtibble$est_Joule_heating_amperage[wstart[i]:wend[i]]
       # estimated inst. charging current, from prior iteration or initialisation
 
-      iap <- logtibble$est_polarisation_amperage_p[wstart[i]:wend[i]]
-      ia2 <- logtibble$est_polarisation_amperage_2[wstart[i]:wend[i]]
+      iar1 <- logtibble$est_polarisation_amperage_1[wstart[i]:wend[i]]
+      iarp <- logtibble$est_polarisation_amperage_p[wstart[i]:wend[i]]
+      iar2 <- logtibble$est_polarisation_amperage_2[wstart[i]:wend[i]]
       # estimated polarisation currents, from prior iteration or initialisation
 
       iv1 <- logtibble$est_voltage_C1[wstart[i]:wend[i]]
@@ -677,17 +717,14 @@ predict_temp <- function(tmodel = NULL,
       ocv_prime <-
         as.vector(
           stats::filter(
-            ep3 * (iv - iac * r1 - (iac - iap) * rp),
-            # n.b. the current through R1 is iac, negated as per the
-            # Nissan/LeafSpy convention. The current through Rp is iac - iap,
-            # where iap is the charging current for C1. For consistency with the
-            # "negative current" convention elsewhere in the model, C1 is
-            # charged when iap is negative.  This estimate is independent
-            # of lSOC if the simulation is convergent; but the rate of
-            # convergence depends on lSOC having a stable bias that is
-            # small enough that a lookup in ocv_tbl gives a good estimate
-            # of dV/dSOC where V is the pack voltage and SOC is its state
-            # of charge as estimated by the BMS (and as reported by LeafSpy).
+            ep3 * (iv -
+                     (iac + iar1) * r1 -
+                     (iac + iarp) * rp),
+            # n.b. the current through R1 is iac + iar1, negated as per the
+            # Nissan/LeafSpy convention. The current through Rp is iac + iarp.
+            # For consistency with the "negative current" convention for the
+            # charging of the traction pack in the world-according-to-LeafSpy,
+            # C1 is charged when iarp + iar1 is negative.
             filter = c(1 - ep3),
             method = "recursive",
             # exponential smoothing, with time constant si/ep3
@@ -697,117 +734,103 @@ predict_temp <- function(tmodel = NULL,
       # perturbations arising from the polarisation currents.  This should be
       # an unbiased estimate, because the average of the polarisation currents
       # tends toward zero.
+      ocv_delta_prime <-
+        ocv_prime - dplyr::lag(ocv_prime, default = ocv_prime[1])
+      # This delta on ocv might be compared with ocv_delta_from_lSOC (which
+      # has no lag from an EMA filtering, but which is subject to bias from
+      # our ocv_table and from lSOC drift)
 
-      overvoltage <- iv - ocv_prime
+      bsoc <- f_ocv_to_soc(ocv_prime) # our "behavioural" estimate of SOC
+
+      electrode_phase <- ifelse(ocv_prime < entropic_v1, "H1", "H2")
+      eburst <- if_else(electrode_phase ==
+                          lag(electrode_phase,
+                              default = first(electrode_phase)),
+                        0,
+                        if_else(ocv_prime == "H1", -1, 1) *
+                          entropic_h2 *
+                          bsoc *
+                          (ah / 10000) *
+                          3600
+                        ) # heat of phase change, in Ws
+      # TODO: temperature-correct entropic_h2
+
+      overv <- iv - ocv_prime
+
+      # revised estimation of impulse charge
+      iq_prime <- impulse_frac * (overv / reff - (- ia)) * lag_dt
+      iq_prime[1] <- 0
+      iq_ratio <- ep1 / (ep1 + ep2)
+      # TODO: allocate the impulse differently, depending on branch voltages
+
+      iq1_prime <- iq_ratio * iq_prime # impulse charge distribution
+      iq2_prime <- iq_prime - iq1_prime
+      ij1_prime <- r1 * iq1_prime # impulse heat generation
+      ij2_prime <- r2 * iq2_prime
+      iac_prime <- rep(NA, wend[i] - wstart[i] + 1)
+      iar1_prime <- rep(NA, wend[i] - wstart[i] + 1)
+      iar2_prime <- rep(NA, wend[i] - wstart[i] + 1)
+      iv2_prime <- rep(NA, wend[i] - wstart[i] + 1)
 
       # calculations for the R2-C2 branch of the EC
-      iac_prime <- rep(NA, wend[i] - wstart[i] + 1)
-      ia2_prime <- rep(NA, wend[i] - wstart[i] + 1)
-      iv2_prime <- rep(NA, wend[i] - wstart[i] + 1)
-      Q2 <- rep(NA, wend[i] - wstart[i] + 1) # coulomb-counter on C2
-      impulse_q2 <- impulse_q * ep2 / (ep1 + ep2) # impulse_q into C2
-      prev_ia2 <- impulse_q2[1] / si
-      prev_iv2 <- ocv_prime[1]
-      prev_Q2 <- prev_iv2 * polarisation_C2 + impulse_q2[1]
-      # TODO: analyse impulse_q to find an adequate heuristic for distinguishing
-      # a drift-correction from an unrecorded spike in pack current.
-      for (j in seq(1, wend[i] - wstart[i] + 1)) {
-        delta_iv2 <- (ocv_prime[j] + ocv_delta[j] - prev_iv2) * ep2[j]
-        # n.b. ocv_delta is a high-frequency adjustment to our low-pass ocv
-        # estimate.
-        prev_Q2 <- Q2[j] <- prev_Q2 +
-          delta_iv2 * polarisation_C2 +
-          impulse_q2[j]
-        prev_iv2 <- iv2_prime[j] <- prev_Q2 / polarisation_C2
-        #        prev_iv2 <- iv2_prime[j] <- prev_iv2 + delta_iv2
-        # iv2 relaxes toward the (currently estimated) OCV, disrupted by
-        # the high-frequency impulse_q
-        prev_ia2 <- ia2_prime[j] <- - delta_iv2 / r2[j] - impulse_q2[j] / si
-        # n.b. negative (Nissan-convention) currents, inverting Ohm's Law
-        }
-      # TODO: consider replacing the scalar loop above with a call to the
-      # C-coded stats::filter(), for decreased runtime at the cost of
-      # accuracy in cases where the temperature-adjusted resistance r2 varies
-      # significantly within a segment.
-      # TODO: consider elaborating stats::filter() to support a matrix-valued
-      # filter parameter.  Such an EMA would be sufficient to calculate Q1_prime
-      # and Q2_prime efficiently (on a superscalar CPU) and with full accuracy,
-      # using separately-compiled "helper" functions which memorialise the
-      # values of iap_prime, iv1_prime, ia2_prime, and iv2_prime.
-      # DONE: Not a worthwhile project.  R is a poor choice of computing
-      # environments for the kernel of a signal processing calculation, so I
-      # doubt there'll be much of a signal-processing market for this mod.
-      # Furthermore, calculations on time series are poorly supported in the
-      # tidyverse, and I think that'd be important "infrastructure" to build
-      # before "investing" in upgrades to stats::filter() -- especially given
-      # the semantic confusion from the (IMHO rather strange) redefinition of
-      # "lag" and "lead" within the tidyverse... a confusion which R seems to
-      # have inherited from S. Transforming the tidyverse into a
-      # semantically-coherent environment for calculations on timeseries is far
-      # far beyond my paygrade! So... I'll leave it to the statistical computing
-      # community to upgrade stats::filter() to implement the "adaptive simple
-      # exponential smoothing method" of equation 1 in J. Forecast. 23, 385–404
-      # (2004).
+      prev_iar2 <- 0 # no incoming impulse
+      prev_iv2 <- ocv_prime[1] # C2 at ocv; zero voltage across R2
+      # n.b. Our prefix "prev_" is intended to connote a loop-carried dependency
+      # i.e. a value which was computed in the previous iteration of the loop
+      # (or in its initialisation), and which is updated in this iteration.
 
-      iac_prime <- ia - ia2_prime + impulse_a
-      # n.b. by Kirchhoff's first law, ia == iac + ia2. impulse_a is unmeasured
-      # at sampling times, but we're not subsampling in this simulation so
-      # we just add it here.  ia2_prime is net of the portion of the
-      # impulse_a which was absorbed by the R2-C2 branch of the EC.
+      # n.b. I'll leave it to the statistical computing community to upgrade the
+      # C-coded stats::filter() for an efficient implementation of the "adaptive
+      # simple exponential smoothing method" in equation 1 in J. Forecast. 23,
+      # 385–404 (2004).  The loop below could be replaced by a call to such a
+      # routine, using some "helper" functions to compute and retain the states
+      # of the dependent variables other than a primary one (and perhaps
+      # iv1_prime would be the most transparent choice of a primary).  But! the
+      # performance of this implementation is adequate to my needs, so I will
+      # not enter the fourth circle of the R Inferno: "It is a good thing to
+      # want to vectorize when there is no effective way to do so. It is a bad
+      # thing to attempt it anyway."
+
+      for (j in seq(1, wend[i] - wstart[i] + 1)) {
+        prev_iv2 <- iv2_prime[j] <-
+          iv[j] +
+          (ocv_delta_prime[j] + iq2_prime[j] / polarisation_C2) * ep2
+        prev_iar2 <- iar2_prime[j] <-
+          - (iv[j] - prev_iv2) / r2[j]
+        # n.b. this current relaxes iv2 toward iv at the rate of lambda2.
+        # Nissan-convention currents cause a sign-inversion on Ohm's Law
+        }
 
       # calculations for the R1-(Rp//C1) branch of the EC
       iv1_prime <- rep(NA, wend[i] - wstart[i] + 1)
-      iap_prime <- rep(NA, wend[i] - wstart[i] + 1)
+      iarp_prime <- rep(NA, wend[i] - wstart[i] + 1)
 
-      Q1 <- rep(NA, wend[i] - wstart[i] + 1) # coulomb-counter on C1
-      # n.b. the above vectors are for debugging purposes only.  Our manual
-      # unwinding of an iterative solution of the state equations has five
-      # scalar loop-carried dependencies, as listed below.
-
-      # TODO: consider rewriting the scalar loops in C, for an efficient
-      # execution on the superscalar CPU used in contemporary laptop and
-      # desktop computers.
-      # DONE: The cost is 1 SMOP ("small matter of programming"), plus a
-      # significant loss in maintainability and readibility. The benefit is a
-      # more rapid execution of the simulation; but on my longest logfiles its
-      # performance is (barely) acceptable for repeated executions by a the
-      # nonlinear optimisation routine fit_model().  The cost thus greatly
-      # exceeds the benefits for this experimental code.
-
-      prev_iap <- 0 # we assume no polarisation currents at segment-starts
-      prev_iv1 <- - iac_prime[1] * rp[1] / reff[1]
-      # (inferred) voltage across C1, with R1-Rp as a voltage divider of the
-      # "negative current" iac
-      prev_Q1 <- prev_iv1 * polarisation_C1
-      # n.b. C1 stores charge with the usual sign convention: Q1 = V1 * C1.
-
-      # n.b. Our prefix "i" is intended to connote "instantaneous".  Our
-      # prefix "prev_" is intended to connote a loop-carried dependency i.e. a
-      # value which was computed in the previous iteration of the loop (or
-      # in its initialisation), and which is updated in this iteration.
+      prev_iarp <- 0 # no polarisation current through Rp
+      prev_iar1 <- 0 # no polarisation current through R1
+      prev_iv1 <- ocv[1] +
+        (- ia[1]) * rp[1] / (r1[1] + rp[1])
+      # iv1 is offset from ocv solely by R1-Rp voltage-division on pack-amps
+      prev_Q1 <- prev_iv1 * polarisation_C1 #
 
       for (j in seq(1, wend[i] - wstart[i] + 1)) {
-        v1_zero <- - (ia[j] - ia2[j]) * rp[j] / reff[j]
-        delta_iv1 <- (v1_zero - prev_iv1) * ep1[j]
-        # iv1 relaxes toward v1_zero (reaching it if iap == 0)
-        prev_iv1 <- iv1_prime[j] <- prev_iv1 + delta_iv1
-        prev_iap <- iap_prime[j] <- - delta_iv1 * polarisation_C1 / si
-        prev_Q1 <- Q1[j] <- prev_Q1 - prev_iap * si
-        # n.b. the charge on Q1 is unknown at the start of a segment, but should
-        # converge on an accurate value as the polarisation currents and the
-        # estimaged overvoltage relax toward accurate values.  If prev_Q1 is
-        # nonconvergent (i.e. oscillating wildly) on a dataset, perhaps due to a
-        # sampling rate that's slower than the RC time constants in the EC, then
-        # subsampling and/or a few steps of a Newton-Raphson method might be
-        # sufficient to estimate convergent values for the polarisation
-        # currents.
+        prev_iarp <- iarp_prime[j] <-
+          - ((dv[j] + (iq1_prime[j] / polarisation_C1)) / reff[j]) * ep1
+        prev_iar1 <- iar1_prime[j] <-
+          - ((dv[j] + (iq1_prime[j] / polarisation_C1)) / r1[j]) * ep1
+        prev_iv1 <- iv1_prime[j] <-
+          iv[j] + (ia[j] + prev_iarp - iar2_prime[j]) * r1[j]
+          # iv[j] - (-ia[j] + -prev_iarp - -iar2_prime[j]) * r1[j]
+          # n.b. optimising the flipped sign on Nissan-convention amperages
       }
 
+      iac_prime <- ia - iar1 + iarp - iar2 # charging current to traction battery
+
       DEBUG = T
-      if ((DEBUG && any(abs(iv1_prime) > 100)) ||
+      if ((trace > 1) && (
+          (DEBUG && any(abs(iv1_prime - ocv_prime) > 100)) ||
           (DEBUG && any(abs(iv2_prime - ocv_prime) > 100)) ||
           ((tmodel$name == "eNV50kWh") &&
-           ((i == 10) || (i == 672) || (i == 913)))) {
+           ((i == 10) || (i == 672) || (i == 804) || (i == 913))))) {
         # n.b. excessive violations of Kirchhoff's First Law, or an excessive
         # voltage on C1 or C2, are indicative of a highly-inaccurate simulation,
         # perhaps worthy of an immediate investigation.
@@ -815,21 +838,25 @@ predict_temp <- function(tmodel = NULL,
 
         dt <- logtibble$delta_t[wstart[i]:wend[i]]
         ls <- logtibble$lSOC[wstart[i]:wend[i]]
-        eod <- logtibble$est_ocv_delta[wstart[i]:wend[i]]
+        odp <- ocv_delta_prime
         pat <- logtibble$pack_avg_temp[wstart[i]:wend[i]]
         ppat <- logtibble$pred_pack_avg_temp[wstart[i]:wend[i]]
-        diagt <- tibble(ia, iv,
-                        ocv, ocv_prime, ocv_delta, overvoltage,
-                        iv1, iv1_prime, iv2, iv2_prime,
+        diagt <- tibble(ia, iv, dv,
+                        ocv, ocv_prime, odp, overv,
+                        iv1, iv1_prime,
+                        iv2, iv2_prime,
                         iac, iac_prime,
-                        iap, iap_prime, ia2, ia2_prime,
-#                        impulse_a, impulse_q, impulse_q2,
-                        Q1, Q2,
-                        dt, ls, eod, pat, ppat,
+                        iar1, iar1_prime,
+                        iarp, iarp_prime,
+                        iar2, iar2_prime,
+                        iq, iq2,
+                        eburst,
+                        dt, bsoc, ls,
+                        pat, ppat,
                         reff, r1, rp, r2,
                         ep1, ep2, ep3)
         write.csv(diagt, paste0("seg", i, ".", iternum, ".csv"))
-        if (any(abs(iap) > 1000) || any(abs(ia2) > 1000)) {
+        if (any(abs(iarp) > 1000) || any(abs(iar2) > 1000)) {
           cat("Excessive current flow.  Aborting.\n")
           browser()
         }
@@ -838,29 +865,27 @@ predict_temp <- function(tmodel = NULL,
 
       logtibble$est_Joule_heating_amperage[wstart[i]:wend[i]] <- iac_prime
       # charging/discharging amperage of traction pack
-      logtibble$est_polarisation_amperage_p[wstart[i]:wend[i]] <- iap_prime
-      # polarisation amperages with time constant lambda1
-      logtibble$est_polarisation_amperage_2[wstart[i]:wend[i]] <- ia2_prime
-      # polarisation amperage through r2, with time constant lambda2
+      logtibble$est_polarisation_amperage_1[wstart[i]:wend[i]] <- iar1_prime
+      logtibble$est_polarisation_amperage_p[wstart[i]:wend[i]] <- iarp_prime
+      # polarisation currents in branch 1 of the EC
+      logtibble$est_polarisation_amperage_2[wstart[i]:wend[i]] <- iar2_prime
+      # polarisation current through r2
       logtibble$est_ocv_from_pack_behaviour[wstart[i]:wend[i]] <- ocv_prime
       # adjusted estimate of ocv
+      logtibble$est_ocv_delta_from_pack_behaviour[wstart[i]:wend[i]] <-
+        ocv_delta_prime
+      # adjusted estimate of ocv_delta
+      logtibble$est_entropic_heating_bursts[wstart[i]:wend[i]] <- eburst
+      # bursts of heat from phase changes in electrodes
+      logtibble$impulse_q[wstart[i]:wend[i]] <- iq_prime # total impulse charge
+      logtibble$impulse_q1[wstart[i]:wend[i]] <- iq1_prime # impulse into C2
+      logtibble$impulse_q2[wstart[i]:wend[i]] <- iq2_prime # impulse into C2
+      logtibble$impulse_j1[wstart[i]:wend[i]] <- ij1_prime # impulse heating R1
+      logtibble$impulse_j2[wstart[i]:wend[i]] <- ij2_prime # impulse heating R2
       logtibble$est_voltage_C1[wstart[i]:wend[i]] <- iv1_prime
       logtibble$est_voltage_C2[wstart[i]:wend[i]] <- iv2_prime
       # estimated voltages across C1 (resp. C2), for debugging
     }
-
-
-    # TODO: consider transmogrifying the code above into the tidyverse. DONE:
-    # Not a good idea.  Estimated cost: 1 SMOP.  Estimated ROI: negative. It's
-    # far from clear to me whether the tidyverse will support grouped calls to
-    # stats::filter() without ugly workarounds.  More importantly: the code
-    # above aids diagnostic analyses from the browser, as well as being more
-    # amenable to modification into a more accurate (but even less tidy)
-    # simulation with polarisation lambdas which vary within an interval with
-    # pack temperature. Such a simulation is neither vectorisable nor supported
-    # by stats::filter(), but it could be tidily expressed in a language (e.g.
-    # C) with an optimising compiler capable of performing loop unrolling for
-    # efficient execution on a superscalar CPU.
 
     logtibble <- logtibble |>
       group_by(segnum) |>
@@ -875,76 +900,53 @@ predict_temp <- function(tmodel = NULL,
           delta_t *
           (est_Joule_heating_amperage * est_Joule_heating_amperage +
              slope_amps * slope_amps / 2) * (eff_packr_tc / 1000),
-        # TODO: is this correction helpful, irrelevantly small, or badly skewed
-        # due to short-term variations in polarisation currents dominating the
-        # deltas in pack_amps? Maybe estimate the first derivative of all
-        # identified currents? Maybe the short time constant of
-        # est_polarisation_amperage_2 response to a shift in pack voltage makes
-        # its first derivative tricky to estimate in an unbiased way?
+        # TODO: is this correction irrelevantly small, noisy, or biased? Maybe
+        # estimate the first derivative of all identified currents? Maybe the
+        # short time constant of est_polarisation_amperage_2 response to a shift
+        # in pack voltage makes its first derivative tricky to estimate in an
+        # unbiased way?
         # TODO: consider adding a variance correction, derived from delta_Q
+
+        est_heating_r1 =
+          impulse_j1 +
+          delta_t *
+          ((est_Joule_heating_amperage + est_polarisation_amperage_1) *
+             (est_Joule_heating_amperage + est_polarisation_amperage_1) -
+             est_Joule_heating_amperage * est_Joule_heating_amperage) *
+          (r1_tc / 1000),
 
         est_heating_rp =
           delta_t *
-          (est_Joule_heating_amperage - est_polarisation_amperage_p) *
-          (est_Joule_heating_amperage - est_polarisation_amperage_p) *
-          rp_tc / 1000,
+          ((est_Joule_heating_amperage + est_polarisation_amperage_p) *
+          (est_Joule_heating_amperage + est_polarisation_amperage_p) -
+            est_Joule_heating_amperage * est_Joule_heating_amperage) *
+          (rp_tc / 1000),
 
         est_heating_r2 =
+          impulse_j2 +
           delta_t *
           est_polarisation_amperage_2 * est_polarisation_amperage_2 *
           r2_tc / 1000,
-        # TODO: consider explicitly subsampling iv2 and ia2, to estimate
-        # heating from current flows which fluctuate at a frequency higher
-        # than the sampling rate.  Alternatively: estimate the RMS of ia2.
-        # In est_heating_r2, we are squaring a mean current (averaged over
-        # a sampling interval), thereby underestimating the mean of the squared
-        # current.
 
         est_soc = f_ocv_to_soc(est_ocv_from_pack_behaviour),
         # This may shed light on the apparently-wonky estimation of soc
         # by the reflashed firmware in the 50kWh BMS.
 
         est_entropic_heating =
+          est_entropic_heating_bursts +
           delta_t *
-          est_Joule_heating_amperage *
-          (pack_avg_temp + 298.15) * (entropic_heat +
-                                        graphite_entropy(est_soc) + 60) /
-          1000, # in W-s
-        # n.b. this is a reversible heat, causing the pack to heat somewhat
-        # less (and possibly even to cool) when discharging than when charging
-        # at the same rate.
+          (- est_Joule_heating_amperage) *
+          if_else(pack_avg_temp < entropic_h1,
+                  entropic_h1,
+                  entropic_h1 + entropic_h2),
+        # in W-s
+
+        # TODO: temperature-correct entropic_h1 and entropic_h2
+
 
         # n.b. the sign of pack_amps is reversed from the convention in
-        # the technical literature on lithium-ion cells, causing a sign-change
-        # in the entropic coefficient.
-
-        # we use an experimentally-derived entropy in an attempt to reduce the
-        # variance of estimation.  The entropy change of the graphite anode is
-        # roughly -60 mV/K at SOC == 0.5, with an SOC-related variance of about
-        # 20 mV/K.  We offset the lSOC-derived entropy by 60 so that the value
-        # of the entropic_heat parameter is a mid-SOC level that is "adjusted"
-        # for SOC.
-
-        # n.b. the entropy change of an NMC cathode is dependent on its
-        # NMC ratios, its doping, and the electrolyte; and may be quite
-        # large for low SOC.
-
-        # TODO: analyse low-SOC segments in the LeafSpy traces, to see if
-        # their thermal evolution might be confidently attributed to an
-        # extraordinarily-large entropic heating or cooling.
-
-        est_entropic_heating_alt =
-          delta_t *
-          est_Joule_heating_amperage *
-          (pack_avg_temp + 298.15) * (entropic_heat +
-                                        graphite_entropy(lSOC) + 60) /
-          1000, # in W-s, using lSOC rather than est_soc
-
-        est_entropic_heating_alt_alt =
-          delta_t *
-          est_Joule_heating_amperage *
-          (pack_avg_temp + 298.15) * entropic_heat / 1000,
-        # in Ws, with no SOC "correction" to the entropic factor.
+        # the technical literature on lithium-ion cells: a charging current
+        # has a negative sign
 
         cooling_power = 50 * est_pwr_a_c_50w - fan_power,
         cooling_power = ifelse(cooling_power < 0, 0, cooling_power),
@@ -958,6 +960,7 @@ predict_temp <- function(tmodel = NULL,
         # n.b. heat_capacity is in kJ/K == kWs/K
         est_heating = (est_Joule_heating +
                           est_entropic_heating +
+                          est_heating_r1 +
                           est_heating_rp +
                           est_heating_r2 -
                           heat_pump_cooling
@@ -1033,7 +1036,8 @@ predict_temp <- function(tmodel = NULL,
              est_entropic_heating_kWh = cumsum(
                replace_na(est_entropic_heating, 0)) / 3.6e6,
              est_polarisation_heating_kWh = cumsum(
-               replace_na(est_heating_rp, 0) +
+               replace_na(est_heating_r1, 0) +
+                 replace_na(est_heating_rp, 0) +
                  replace_na(est_heating_r2, 0)) / 3.6e6,
              AC_energy_kWh = cumsum(
                replace_na(heat_pump_cooling, 0)) / 3.6e6,
