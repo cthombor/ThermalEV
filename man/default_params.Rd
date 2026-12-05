@@ -106,6 +106,36 @@ conditions of eNV24kWh. The BMS in my 24kWh Leaf shows an excellent
 fit to SOC = 11.2 + 0.299 GID / SOH over the operating
 conditions of Leaf24kWh_2019 (which had no SOC < 45).  These fits motivate
 my default value of 10 for gids_reserve.
+
+As a first estimate of the entropic shifts on the graphite anode, I'm relying
+on Table 1 of Shen et al 2025 (J Power Sources 639, DOI: 10.1016/
+jpowsour.2025.236702), which lists P/n for the lithiation process in "stage
+I" (up to 1 Li+ ion per 24 C atom) and in "stage II" (between 1/18 and 1/24
+Li+ per C atom).  This was measured on a half-cell.  In the full-cell NMC811,
+the transition is at about 3.6V (from Noh et al. 2013, J Power Sources 233,
+DOI: 10.1016/jpowsour.2013.01.363), where it coincides with a phase
+transition in the cathode that is also rather entropic but I don't know how
+to estimate it from the dQ/dV plot. (3.6V/cell)(96 cells) = 345V.  Segment
+#904 in eNV50kWh shows a heat-loss of half a degree at 352V (42% SOC from
+pack behaviour) while charging at 30A.  This is a 0.2 C rate (10.5kW /
+50kWh), and SEI deposition can significantly shift entropic peaks in full
+cells (Bloom et al. 2006, J Power Sources 157, DOI:
+10.1016/jpowsour.2005.07.054) so I'm relying on this segment rather than the
+published literature, for my initial estimation of the pack voltage at which
+this entropic shift occurs.
+
+TODO: consider estimating dV/dQ from my estimated OCV.  This may shed light
+on any significant shift in the entropic_v1 parameter as a function of %Hx,
+and on any significant differences in the entropic behaviour of the cell
+chemistry of the original vintage-2013 24kWh pack and its vintage-2025 50kWh
+replacement.  It may also be possible to estimate other entropic shifts e.g.
+"stage III" lithiation of the graphite anode at a high SOC.  It may also be
+possible to find some experimental evidence of the multiple phase shifts of
+an NMC811 cathode.  These include hexagonal 1 to monoclinic at approx 3.6V;
+monoclinic to H2 at a high state of charge; and what I'm understanding to be
+complex multiphase states with varying ratios of H1, M, and H2.  There's also
+an H3 state at very high levels of cathodic charge (above 4.2V), but I doubt
+such charge levels will be allowed by the BMS in any EV for safety reasons.
 }
 \examples{
 default_params(new_thmodel())

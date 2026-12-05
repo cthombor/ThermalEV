@@ -40,9 +40,9 @@ plot_fit_heats <- function(m,
     pd <- plotdata |>
       slice(from_idx:to_idx) |>
       mutate(
-        'Joule heat' = waste_heatJ_kWh,
-        'Entropic heat' = pred_entropic_heating_kWh,
-        'Polarisation heat' = pred_polarisation_heating_kWh,
+        'Joule heat' = est_Joule_heating_kWh,
+        'Entropic heat' = est_entropic_heating_kWh,
+        'Polarisation heat' = est_polarisation_heating_kWh,
         'Heat pump cooling' = - AC_energy_kWh
       )
 

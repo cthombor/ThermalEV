@@ -194,8 +194,6 @@ default_params <- function(m,
                          ifelse(m$capacity == 24, 6.5, 6.5),
                        entropic_v1 =
                          ifelse(m$capacity == 24, 352, 352),
-                       entropic_s1 =
-                         ifelse(m$capacity == 24, 42, 42),
                        entropic_h2 =
                          ifelse(m$capacity == 24, -1, -1),
                        lambda_module_to_ambient =

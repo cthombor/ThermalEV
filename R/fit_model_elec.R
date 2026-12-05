@@ -9,7 +9,6 @@
 #' @param lambda2_polarisation in s, for the R2 - C2 branch of the EC
 #' @param entropic_h1 in V, entropic heat of graphite in "stage 1" lithiation
 #' @param entropic_h2 in V, entropic heat of graphite in "stage 2" lithiation
-#' @param entropic_s1 dimensionless, SOC of the h1-h2 phase transition
 #' @param entropic_v1 in V, not optimised, pack voltage of h1/h2 transition
 #' @param ocv_relax, dimensionless, affects OCV estimation in predict_temp()
 #' @param gids reserve in gids, not optimised
@@ -43,7 +42,6 @@ fit_model_elec <- function(
     lambda2_polarisation = NA,
     entropic_h1 = NA,
     entropic_h2 = NA,
-    entropic_s1 = NA,
     entropic_v1 = NA,
     ocv_relax = 1,
     gids_reserve = NA,
@@ -81,7 +79,6 @@ fit_model_elec <- function(
       lambda2_polarisation = x[5],
       entropic_h1 = x[6],
       entropic_h2 = x[7],
-      entropic_s1 = es1,
       entropic_v1 = ev1,
       gids_reserve = gr,
       heat_capacity = hc,
@@ -123,8 +120,6 @@ fit_model_elec <- function(
     m$parameters$entropic_h2 <- entropic_h2
   if (!is.na(entropic_v1))
     m$parameters$entropic_v1 <- entropic_v1
-  if (!is.na(entropic_s1))
-    m$parameters$entropic_s1 <- entropic_s1
   if (!is.na(gids_reserve))
     m$parameters$gids_reserve <- gids_reserve
   if (!is.na(heat_capacity))
@@ -151,7 +146,6 @@ fit_model_elec <- function(
   eh1 <- m$parameters$entropic_h1
   eh2 <- m$parameters$entropic_h2
   ev1 <- m$parameters$entropic_v1
-  es1 <- m$parameters$entropic_s1
   gr <- m$parameters$gids_reserve
   hc <- m$parameters$heat_capacity
   lamb <- m$parameters$lambda_module_to_ambient
@@ -188,12 +182,12 @@ fit_model_elec <- function(
   bestfit <- optim(
     par = c(packr, rp, r2, lp1, lp2, eh1, eh2),
     fn = fm,
-    lower = c(if (fixed_parameters[1]) packr else 40,
-              if (fixed_parameters[2]) rp else 5,
+    lower = c(if (fixed_parameters[1]) packr else 25,
+              if (fixed_parameters[2]) rp else 2,
               if (fixed_parameters[3]) r2 else 10,
               if (fixed_parameters[4]) lp1 else 15,
               if (fixed_parameters[5]) lp2 else 15,
-              if (fixed_parameters[6]) eh1 else 5,
+              if (fixed_parameters[6]) eh1 else 2,
               if (fixed_parameters[7]) eh2 else -3
               ),
     upper = c(if (fixed_parameters[1]) packr + 50 else 200,
@@ -228,7 +222,6 @@ fit_model_elec <- function(
     entropic_h1 = best_eh1,
     entropic_h2 = best_eh2,
     entropic_v1 = ev1,
-    entropic_s1 = es1,
     gids_reserve = gr,
     heat_capacity = hc,
     lambda_module_to_ambient = lamb,
@@ -255,7 +248,6 @@ fit_model_elec <- function(
       entropic_h1 = best_eh1,
       entropic_h2 = best_eh2,
       entropic_v1 = ev1,
-      entropic_s1 = es1,
       gids_reserve = gr,
       heat_capacity = hc,
       lambda_module_to_ambient = lamb,

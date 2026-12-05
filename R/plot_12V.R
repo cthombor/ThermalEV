@@ -68,7 +68,7 @@ plot_12V <- function(m,
              'LVDC_V*10',
              'LVDC_A*10'
       ) |>
-      as.xts()
+      xts::as.xts()
   } else if (max(x$distance, na.rm = TRUE) < 1500) {
     x <- x |>
       select(date_time,
@@ -77,7 +77,7 @@ plot_12V <- function(m,
              'LVDC_V*10',
              'LVDC_A*10'
       ) |>
-             as.xts()
+      xts::as.xts()
   } else {
     x <- x |>
       select(date_time,
@@ -86,7 +86,7 @@ plot_12V <- function(m,
              'LVDC_V*10',
              'LVDC_A*10'
       ) |>
-      as.xts()
+      xts::as.xts()
   }
 
   #n.b. GPS signals are not always available

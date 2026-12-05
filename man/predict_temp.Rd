@@ -8,9 +8,12 @@ predict_temp(
   tmodel = NULL,
   effective_pack_resistance = NA,
   arrhenius_resistance = NA,
-  entropic_heat = NA,
+  entropic_h1 = NA,
+  entropic_v1 = NA,
+  entropic_h2 = NA,
   polarisation_Rp = NA,
   polarisation_R2 = NA,
+  impulse_frac = 0.08,
   lambda1_polarisation = NA,
   lambda2_polarisation = NA,
   lambda_module_to_ambient = NA,
@@ -40,11 +43,17 @@ predict_temp(
 
 \item{arrhenius_resistance, }{Arrhenius coefficient for R1 + Rp}
 
-\item{entropic_heat}{in mV/K, reversible (entropic) heat}
+\item{entropic_h1}{in V at 298.15K, reversible (entropic) heat for lower SOC}
+
+\item{entropic_v1}{in V, pack voltage of the h1-h2 phase transition}
+
+\item{entropic_h2}{in V at 298.15K, reversible, delta from h1}
 
 \item{polarisation_Rp}{in mOhms at 298.15K}
 
 \item{polarisation_R2}{in mOhms at 298.15K}
+
+\item{impulse_frac, }{0-1 dimensionless, to estimate impulse_q (trial)}
 
 \item{lambda1_polarisation}{in s, decay rate of non-Faradaic polarisation}
 
@@ -56,7 +65,7 @@ predict_temp(
 
 \item{fan_power}{in Watts}
 
-\item{COP}{dimensionless}
+\item{COP}{0-5 dimensionless, heat pump performance}
 
 \item{arrhenius_R2, }{Arrhenius coefficient for R2}
 

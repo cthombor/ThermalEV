@@ -77,9 +77,10 @@ plot_fit <- function(m,
              pack_avg_temp,
              pred_pack_avg_temp,
              ambient,
+             `AC power/100`,
              charging_kW,
-             discharge_kW,
-             `AC power/100`) |>
+             discharge_kW
+             ) |>
       xts::as.xts()
     pd |>
       plot(
@@ -103,9 +104,7 @@ plot_fit <- function(m,
           format(m$parameters$entropic_h2, digits = 3),
           "\u2009V, ev1 = ",
           format(m$parameters$entropic_v1, digits = 1),
-          "\u2009V, es1 = ",
-          format(m$parameters$entropic_s1, digits = 3),
-          ", λ1 = ",
+          "\u2009V, λ1 = ",
           round(m$parameters$lambda1_polarisation, 1),
           "\u2009s, λ2 = ",
           round(m$parameters$lambda2_polarisation, 1),

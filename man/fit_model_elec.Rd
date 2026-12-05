@@ -12,7 +12,10 @@ fit_model_elec(
   polarisation_R2 = NA,
   lambda1_polarisation = NA,
   lambda2_polarisation = NA,
-  entropic_heat = NA,
+  entropic_h1 = NA,
+  entropic_h2 = NA,
+  entropic_s1 = NA,
+  entropic_v1 = NA,
   ocv_relax = 1,
   gids_reserve = NA,
   heat_capacity = NA,
@@ -24,7 +27,7 @@ fit_model_elec(
   arrhenius_R2 = NA,
   iter_count = 4,
   min_segment_length = 20,
-  fixed_parameters = c(F, F, F, F, F, F),
+  fixed_parameters = c(F, F, F, F, F, F, F),
   trace = 1,
   from_date = NULL,
   to_date = NULL,
@@ -45,7 +48,13 @@ fit_model_elec(
 
 \item{lambda2_polarisation}{in s, for the R2 - C2 branch of the EC}
 
-\item{entropic_heat}{in kJ/V}
+\item{entropic_h1}{in V, entropic heat of graphite in "stage 1" lithiation}
+
+\item{entropic_h2}{in V, entropic heat of graphite in "stage 2" lithiation}
+
+\item{entropic_s1}{dimensionless, SOC of the h1-h2 phase transition}
+
+\item{entropic_v1}{in V, not optimised, pack voltage of h1/h2 transition}
 
 \item{ocv_relax, }{dimensionless, affects OCV estimation in predict_temp()}
 
@@ -67,7 +76,7 @@ fit_model_elec(
 
 \item{min_segment_length}{shorter sequences of samples are ignored}
 
-\item{fixed_parameters}{length-6 Boolean vector, reduces dimension of opt}
+\item{fixed_parameters}{length-7 Boolean vector, reduces dimension of opt}
 
 \item{trace}{0 for silent, 1 for minimal, 2 for verbose}
 

@@ -2,52 +2,29 @@
 % Please edit documentation in R/graphite_entropy.R
 \name{graphite_entropy}
 \alias{graphite_entropy}
-\title{Evaluates an approximation of the entropic shift in the graphite anode
-of a lithium-ion storage battery as a function of its SOC.  Ref:
-Chen et al, 2023, DOI: 10.1016/j.applthermaleng.2022.119852;
-Mei et al, 2019, DOI: 10.1039/c8se00503f
-Both of these approximations were curve-fits by COMSOL to
-experimental data.  Chen 2023 acks Mei: "The authors also
-express graduate to Miss Mei for her guidance and care in
-completing this paper."  The cubic Mei approximation seems to be
-based on measurements at only a few SOC, anyway it differs
-wildly from the 8th-order Chen approximation at low SOC -- whose
-source is not clearly cited. I'm guessing it's a later result
-from Mei's group and is more accurate.  The cathodic entropic shifts
-may dominate, and they vary with the elemental ratios in its NMC
-composition, so I'm not optimistic about finding COMSOL approximations
-that will align with the observed behaviour of the packs
-for which I have extensive LeafSpy csv logfiles.}
+\title{Evaluates an approximation of the entropic shift in the graphite anode of a
+lithium-ion storage battery as a function of its SOC.  Ref: Mei et al, 2019,
+DOI: 10.1039/c8se00503f This approximation is apparently a curve-fit by
+COMSOL to experimental data.  The low-voltage and high-voltage rails on SOC
+in this experimentation are surely different to those used by the BMS in a
+Nissan EV, so lSOC is a biased proxy for SOC in this function.}
 \usage{
-graphite_entropy(SOC = 0.5, source = "Chen")
+graphite_entropy(SOC = 0.5)
 }
 \arguments{
 \item{SOC}{in 0-1}
-
-\item{source}{in c("Chen", "Mei")}
 }
 \value{
 numeric, units mV/K
 }
 \description{
-Evaluates an approximation of the entropic shift in the graphite anode
-of a lithium-ion storage battery as a function of its SOC.  Ref:
-Chen et al, 2023, DOI: 10.1016/j.applthermaleng.2022.119852;
-Mei et al, 2019, DOI: 10.1039/c8se00503f
-Both of these approximations were curve-fits by COMSOL to
-experimental data.  Chen 2023 acks Mei: "The authors also
-express graduate to Miss Mei for her guidance and care in
-completing this paper."  The cubic Mei approximation seems to be
-based on measurements at only a few SOC, anyway it differs
-wildly from the 8th-order Chen approximation at low SOC -- whose
-source is not clearly cited. I'm guessing it's a later result
-from Mei's group and is more accurate.  The cathodic entropic shifts
-may dominate, and they vary with the elemental ratios in its NMC
-composition, so I'm not optimistic about finding COMSOL approximations
-that will align with the observed behaviour of the packs
-for which I have extensive LeafSpy csv logfiles.
+Evaluates an approximation of the entropic shift in the graphite anode of a
+lithium-ion storage battery as a function of its SOC.  Ref: Mei et al, 2019,
+DOI: 10.1039/c8se00503f This approximation is apparently a curve-fit by
+COMSOL to experimental data.  The low-voltage and high-voltage rails on SOC
+in this experimentation are surely different to those used by the BMS in a
+Nissan EV, so lSOC is a biased proxy for SOC in this function.
 }
 \examples{
 plot(c(0:100)/100, graphite_entropy(c(0:100)/100))
-plot(c(0:100)/100, graphite_entropy(c(0:100)/100, "Mei"))
 }

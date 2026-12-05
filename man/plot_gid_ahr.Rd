@@ -2,7 +2,7 @@
 % Please edit documentation in R/plot_gid_ahr.R
 \name{plot_gid_ahr}
 \alias{plot_gid_ahr}
-\title{plot_gid_ahr: explore ahr v gid}
+\title{plot_gid_ahr: explore kwh v ahr v gid}
 \usage{
 plot_gid_ahr(
   m,
@@ -28,7 +28,9 @@ an Environment
 }
 \description{
 Plots reveal that gid is a biased estimate of Ah remaining, with
-a multiplicative factor of pack_volts explaining much of the variance.
+a multiplicative factor of pack_volts explaining most of the variance.
+1 GID = 80 Wh is a good estimate, except when there's a recalibration
+or adjustment for a change in pack temperature.
 }
 \examples{
 plot_gid_ahr(eNV200ac24kWh_2025)
