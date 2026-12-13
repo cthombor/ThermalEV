@@ -184,7 +184,7 @@ fit_model_elec <- function(
     fn = fm,
     lower = c(if (fixed_parameters[1]) packr else 25,
               if (fixed_parameters[2]) rp else 2,
-              if (fixed_parameters[3]) r2 else 10,
+              if (fixed_parameters[3]) r2 else 2,
               if (fixed_parameters[4]) lp1 else 15,
               if (fixed_parameters[5]) lp2 else 15,
               if (fixed_parameters[6]) eh1 else 2,
@@ -192,13 +192,13 @@ fit_model_elec <- function(
               ),
     upper = c(if (fixed_parameters[1]) packr + 50 else 200,
               if (fixed_parameters[2]) rp + 50 else 190,
-              if (fixed_parameters[3]) r2 + 50 else 190,
+              if (fixed_parameters[3]) r2 + 30 else 40,
               if (fixed_parameters[4]) lp1 + 60 else 240,
               if (fixed_parameters[5]) lp2 + 30 else 60,
               if (fixed_parameters[6]) eh1 + 10 else 20,
               if (fixed_parameters[7]) eh2 + 3 else 0),
     control = list(maxit = iter_count,
-                   ndeps = c(1, 1, 10, 5, 5, 1, 1)),
+                   ndeps = c(0.5, 0.5, 0.5, 5, 5, 1, 0.1)),
     method = "L-BFGS-B")
 
   # remove epsilons from the best-fit of fixed parameters

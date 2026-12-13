@@ -191,11 +191,11 @@ default_params <- function(m,
                        heat_capacity =
                          ifelse(m$capacity == 24, 210, 234),
                        entropic_h1 =
-                         ifelse(m$capacity == 24, 6.5, 6.5),
+                         ifelse(m$capacity == 24, 6.77, 6.77),
                        entropic_v1 =
-                         ifelse(m$capacity == 24, 352, 352),
+                         ifelse(m$capacity == 24, 351.7, 351.7),
                        entropic_h2 =
-                         ifelse(m$capacity == 24, -1, -1),
+                         ifelse(m$capacity == 24, -0.145, -0.145),
                        lambda_module_to_ambient =
                          ifelse(m$capacity == 24, 7.5, 7.5),
                        lambda_module_AC_to_ambient =
@@ -204,11 +204,11 @@ default_params <- function(m,
                          ifelse(m$model == "e-NV200", 300, 0),
                        COP = ifelse(m$model == "e-NV200", 2.9, 0),
                        effective_pack_resistance =
-                         ifelse(m$capacity == 24, 179, 53),
+                         ifelse(m$capacity == 24, 179, 39.2),
                        polarisation_Rp =
-                         ifelse(m$capacity == 24, 18.8, 13),
+                         ifelse(m$capacity == 24, 20, 15),
                        polarisation_R2 =
-                         ifelse(m$capacity == 24, 29.3, 37),
+                         ifelse(m$capacity == 24, 10, 5.4),
                        arrhenius_R2 =
                          ifelse(m$capacity == 24, -3500, -3500),
                        lambda1_polarisation =

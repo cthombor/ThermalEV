@@ -89,7 +89,7 @@ plot_soh_effR <- function(m,
         "\n")
 
     x <- x |>
-      as.xts()
+      xts::as.xts()
 
     plot(
       x,

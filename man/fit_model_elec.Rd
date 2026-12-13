@@ -14,7 +14,6 @@ fit_model_elec(
   lambda2_polarisation = NA,
   entropic_h1 = NA,
   entropic_h2 = NA,
-  entropic_s1 = NA,
   entropic_v1 = NA,
   ocv_relax = 1,
   gids_reserve = NA,
@@ -51,8 +50,6 @@ fit_model_elec(
 \item{entropic_h1}{in V, entropic heat of graphite in "stage 1" lithiation}
 
 \item{entropic_h2}{in V, entropic heat of graphite in "stage 2" lithiation}
-
-\item{entropic_s1}{dimensionless, SOC of the h1-h2 phase transition}
 
 \item{entropic_v1}{in V, not optimised, pack voltage of h1/h2 transition}
 

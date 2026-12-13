@@ -1,6 +1,7 @@
 #' plot_soc_gid: plot an estimated SOC or the LeafSpy-reported SOC against gid
 #'
 #' @param m a thmodel
+#' @param soc_type "lSOC" (from LeafSpy) or "est_soc" (from predict_temp())
 #' @param suppress_outliers if TRUE, don't plot the reported outliers
 #' @param from_date starting date/time for plotting & analysis
 #' @param to_date ending date/time
@@ -16,6 +17,7 @@
 #' plot_soc_gid(eNV200ac24kWh_2025)
 #' plot_soc_gid(eNV200ac24kWh_2025, max_soc_filter = 25)
 plot_soc_gid <- function(m,
+                         soc_type = "est_soc",
                          suppress_outliers = FALSE,
                          from_date = NULL,
                          to_date = NULL,
@@ -69,10 +71,10 @@ plot_soc_gid <- function(m,
   # https://cthombor.wpcomstaging.com/50kwh-upgrade-to-my-e-nv200/50kwh-upgrade-to-my-24kwh-2014-nissan-e-nv200-part-3-estimation-of-usable-kwh/
 
   pd <- m$logdata |>
-    select(date_time, gids, soc, soh) |>
+    select(date_time, gids, lSOC, est_soc, soh) |>
     mutate(
       gids_scaled = gids / (soh / 100),
-      soc = soc / 1e6
+      soc = if(soc_type == "est_soc") est_soc else lSOC
     ) |>
     arrange(date_time)
 
@@ -124,7 +126,7 @@ plot_soc_gid <- function(m,
 
   pd <- pd |> mutate(computed_soc = min_s + slope_s * gids)
   ggplot(pd, aes(x = gids_scaled, y = soc)) +
-    labs(y = "LeafSpy SOC", x = "GIDS / SOH") +
+    labs(y = soc_type, x = "GIDS / SOH") +
     geom_point() +
     labs(
       title = paste0(

@@ -2,6 +2,7 @@
 #' Displays a scatterplot, if trace > S0.
 #'
 #' @param m a thmodel
+#' @param nexclude number of est_soc to exclude at start of each segment
 #' @param wonky_threshold in volts, outlier criterion (default 70)
 #' @param max_C max C-rate for OCV estimations
 #' @param from_temp lower limit of battery temps to be analysed
@@ -9,7 +10,7 @@
 #' @param from_soc lower limit of SOC (in 0-1) to be analysed
 #' @param to_soc upper limit of SOC to be analysed
 #' @param tbl_size number of SOC values in the lookup table
-#' @param methodology: "isoreg", "loess", "loess-sym", cir"
+#' @param methodology: "isoreg", "loess", "loess-sym", "cir"
 #' @param show_gids T to colour points by GIDs, F to colour by abs(pack_amps)
 #' @param trace 2 for silent, 1 for minimal, 2 for verbose
 #'
@@ -19,16 +20,18 @@
 #' @examples
 #' m <- revise_ocv(eNV50kWh)
 revise_ocv <- function(m,
-                    wonky_threshold = 70,
-                    max_C = 0.4,
-                    from_temp = NULL,
-                    to_temp = NULL,
-                    from_soc = NULL,
-                    to_soc = NULL,
-                    tbl_size = 51,
-                    methodology = "loess",
-                    show_gids = T,
-                    trace = 1)
+                       nexclude = 10,
+                       wonky_threshold = 70,
+                       max_C = 0.4,
+                       from_temp = NULL,
+                       to_temp = NULL,
+                       from_soc = NULL,
+                       to_soc = NULL,
+                       tbl_size = 51,
+                       methodology = "loess",
+                       show_gids = T,
+                       trace = 1
+)
 {
 
   stopifnot(class(m) == "thmodel")
@@ -36,21 +39,24 @@ revise_ocv <- function(m,
   m$parameters$prev_ocv_tbl <- ot
   ot <- mutate(ot,
                DVDJ = NULL,
-               DVDC = NULL)
-  ld <- m$logdata
+               DVDQ = NULL)
+  ld <- m$logdata |>
+    group_by(segnum) |>
+    mutate(samplect = 1,
+           samplenum = cumsum(samplect)) |>
+    ungroup()
 
   wonky <- (abs(ld$pack_volts -350) > wonky_threshold)
   missings <- is.na(ld$est_ocv_from_pack_behaviour) | is.na(ld$lSOC) |
     is.na(ld$eff_packr)
-  unreliable <- ld$segnum == 0 # short sequences
+  unreliable <- (ld$segnum == 0) | (ld$samplenum <= nexclude)
   high_amps <- abs(ld$pack_amps) > max_C * m$capacity / 0.375
   min_temp <- if (is.null(from_temp)) -30 else from_temp
   max_temp <- if (is.null(to_temp)) 100 else to_temp
   extreme_temps <- (ld$pack_avg_temp < min_temp) | (ld$pack_avg_temp > max_temp)
   min_soc <- if (is.null(from_soc)) 0.0 else from_soc
   max_soc <- if (is.null(to_soc)) 1.0 else to_soc
-  extreme_socs <- (ld$lSOC < min_soc) |
-    (ld$lSOC > max_soc)
+  extreme_socs <- (ld$lSOC < min_soc) | (ld$lSOC > max_soc)
 
   if (trace > 0) {
     cat("revise_ocv: filtering out",
@@ -72,25 +78,10 @@ revise_ocv <- function(m,
   }
   stopifnot(nrow(ld) > 0)
 
-  ld <- ld |>
-    mutate(
-      delta_t = date_time - dplyr::lag(date_time),
-      eff_packr_corr =
-        m$parameters$effective_pack_resistance *
-        exp(m$parameters$arrhenius_resistance *
-              (1 / 298.15 - 1 / (pack_avg_temp + 273.15))) / (hx / 100),
-      #n.b. we use the measured temp and hx, not predictions as in predict_temp
-    )
 
-  # we use segments as defined in predict_temp()
   ld <- ld |>
     group_by(segnum) |>
-    mutate(
-      est_ocv_from_pack_behaviour_2 = est_ocv_from_pack_behaviour -
-        est_Joule_heating_amperage * (eff_packr_corr - eff_packr) / 1000
-      # this should be a more accurate estimate, because it uses measured temps
-    ) |>
-    arrange(lSOC, est_ocv_from_pack_behaviour_2)
+    arrange(lSOC, est_ocv_from_pack_behaviour)
 
   min_Hx <- round(min(ld$hx), 0)
   max_Hx <- round(max(ld$hx), 0)
@@ -111,7 +102,7 @@ revise_ocv <- function(m,
   #enforce monotonicity in ocv table, using a least-squares fit
   ir1 <- stats::as.stepfun(
     stats::isoreg(
-      x = ld$lSOC, y = ld$est_ocv_from_pack_behaviour_2))
+      x = ld$lSOC, y = ld$est_ocv_from_pack_behaviour))
   if (trace > 1) plot(ir1, xlab = "SOC", ylab = "OCV")
 
   # build new ocv_tbl, retaining extremal values from the current ocv_tbl
@@ -119,7 +110,8 @@ revise_ocv <- function(m,
                  OCV = ir1(SOC))
   otlo <- filter(ot,
                  SOC < dplyr::first(newt$SOC),
-                 OCV < dplyr::first(newt$OCV))
+                 OCV < dplyr::first(newt$OCV)) |>
+    mutate()
   othi <- filter(ot,
                  SOC > dplyr::last(newt$SOC),
                  OCV > dplyr::last(newt$OCV))
@@ -145,7 +137,7 @@ revise_ocv <- function(m,
   ) |>
     arrange(sod)
   ir2 <- stats::as.stepfun(
-    stats::isoreg(x = ld$sod, y = - ld$est_ocv_from_pack_behaviour_2))
+    stats::isoreg(x = ld$sod, y = - ld$est_ocv_from_pack_behaviour))
 
   newt2 <- tibble(SOC = 1 - knots(ir2),
                  OCV = - ir2(1 - SOC)) |>
@@ -176,10 +168,10 @@ revise_ocv <- function(m,
     jsoc = jitter(lSOC, 0.0001)) # jitter to avoid ties
   if (methodology == "loess-sym") {
     # this may produce a better fit if there are outliers
-    otf4 <- loess(ld$est_ocv_from_pack_behaviour_2 ~ jsoc,
+    otf4 <- loess(ld$est_ocv_from_pack_behaviour ~ jsoc,
                   ld, family = "symmetric")
   } else {
-    otf4 <- loess(ld$est_ocv_from_pack_behaviour_2 ~ jsoc, ld)
+    otf4 <- loess(ld$est_ocv_from_pack_behaviour ~ jsoc, ld)
   }
   socv <- c(0:(tbl_size - 1)) / rep(tbl_size - 1, tbl_size)
   predv <- predict(otf4, data.frame(jsoc = socv))
@@ -203,7 +195,7 @@ revise_ocv <- function(m,
   if (methodology == "cir") {
     # TODO: repair this code, which throws a mysterious error -- possibly
     # because cir::doseResponse() can't handle this many points?
-    dr <- cir::doseResponse(x = ld$jsoc, y = ld$est_ocv_from_pack_behaviour_2)
+    dr <- cir::doseResponse(x = ld$jsoc, y = ld$est_ocv_from_pack_behaviour)
     ir5 <- cir::cirPAVA(dr)
     if (trace > 1) plot(ir5, xlab = "SOC", ylab = "OCV")
     newt5 <- tibble(SOC = ir5$x,

@@ -37,7 +37,7 @@ predict_temp(
 )
 }
 \arguments{
-\item{tmodel}{a thmodel, or a csv from LeafSpy (default: log26Jan2026.csv)}
+\item{tmodel}{a thmodel}
 
 \item{effective_pack_resistance}{in mOhms at 298.15K, == R1 + Rp}
 

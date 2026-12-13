@@ -23,8 +23,8 @@ plot_volts_gids <- function(m,
                      to_date = NULL,
                      from_idx = NULL,
                      to_idx = NULL,
-                     min_sgids = NULL,
-                     max_sgids = NULL,
+                     min_sgids = 0,
+                     max_sgids = 1000,
                      volts_per_cell = T,
                      scale_colours = 0)
 {

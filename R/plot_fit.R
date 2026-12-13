@@ -108,11 +108,11 @@ plot_fit <- function(m,
           round(m$parameters$lambda1_polarisation, 1),
           "\u2009s, λ2 = ",
           round(m$parameters$lambda2_polarisation, 1),
-          "\u2009s, λp = ",
+          "\u2009s,\n    λp = ",
           format(m$parameters$lambda_module_to_ambient, digits = 3), # passive
           "\u2009h, λa = ",
           format(m$parameters$lambda_module_AC_to_ambient, digits = 3), # A/C
-          "\u2009h,\n    fanp = ",
+          "\u2009h, fanp = ",
           format(m$parameters$fan_power, digits = 3),
           "\u2009W, COP = ",
           format(m$parameters$COP, digits = 3),

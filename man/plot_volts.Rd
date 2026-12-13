@@ -2,7 +2,7 @@
 % Please edit documentation in R/plot_volts.R
 \name{plot_volts}
 \alias{plot_volts}
-\title{plot_volts_ts: plot time-series of pack_voltss and pack_volts_pred}
+\title{plot_volts: scatterplot of pack_volts}
 \usage{
 plot_volts(
   m,
@@ -13,7 +13,7 @@ plot_volts(
   min_sgids = NULL,
   max_sgids = NULL,
   volts_per_cell = F,
-  scale_colours = 0
+  scale_colours = "temp"
 )
 }
 \arguments{
@@ -31,15 +31,15 @@ plot_volts(
 
 \item{max_sgids}{low-pass filter on scaled gids (to examine non-linearity)}
 
-\item{scale_colours}{colours show pack_temp (0), pack_amps (1), pack_kW (2)}
-
 \item{volts_per_cell:}{T to divide pack_volts by the number of cell(pair)s}
+
+\item{scale_colours:}{"temp", "amps", or "kW"}
 }
 \value{
 an Environment
 }
 \description{
-plot_volts_ts: plot time-series of pack_voltss and pack_volts_pred
+plot_volts: scatterplot of pack_volts
 }
 \examples{
 plot_volts(eNV200ac24kWh_2025)

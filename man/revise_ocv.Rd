@@ -7,6 +7,7 @@ Displays a scatterplot, if trace > S0.}
 \usage{
 revise_ocv(
   m,
+  nexclude = 10,
   wonky_threshold = 70,
   max_C = 0.4,
   from_temp = NULL,
@@ -21,6 +22,8 @@ revise_ocv(
 }
 \arguments{
 \item{m}{a thmodel}
+
+\item{nexclude}{number of est_soc to exclude at start of each segment}
 
 \item{wonky_threshold}{in volts, outlier criterion (default 70)}
 
@@ -40,7 +43,7 @@ revise_ocv(
 
 \item{trace}{2 for silent, 1 for minimal, 2 for verbose}
 
-\item{methodology:}{"isoreg", "loess", "loess-sym", cir"}
+\item{methodology:}{"isoreg", "loess", "loess-sym", "cir"}
 }
 \value{
 a thmodel with an updated ocv_tbl and predictions

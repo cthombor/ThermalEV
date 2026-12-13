@@ -6,6 +6,7 @@
 \usage{
 plot_soc_gid(
   m,
+  soc_type = "est_soc",
   suppress_outliers = FALSE,
   from_date = NULL,
   to_date = NULL,
@@ -17,6 +18,8 @@ plot_soc_gid(
 }
 \arguments{
 \item{m}{a thmodel}
+
+\item{soc_type}{"lSOC" (from LeafSpy) or "est_soc" (from predict_temp())}
 
 \item{suppress_outliers}{if TRUE, don't plot the reported outliers}
 

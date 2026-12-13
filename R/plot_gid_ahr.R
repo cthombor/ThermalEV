@@ -5,8 +5,6 @@
 #' 1 GID = 80 Wh is a good estimate, except when there's a recalibration
 #' or adjustment for a change in pack temperature.
 #'
-#'
-#'
 #' @param m a thmodel
 #' @param from_date starting date/time
 #' @param to_date ending date/time

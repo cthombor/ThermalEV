@@ -1,4 +1,4 @@
-#' plot_volts_ts: plot time-series of pack_voltss and pack_volts_pred
+#' plot_volts: scatterplot of pack_volts
 
 #' @param m a thmodel with predictions (requires m$pack_avg_temp)
 #' @param from_date starting date/time
@@ -8,7 +8,7 @@
 #' @param min_sgids high-pass filter on scaled gids (to examine non-linearity)
 #' @param max_sgids low-pass filter on scaled gids (to examine non-linearity)
 #' @param volts_per_cell: T to divide pack_volts by the number of cell(pair)s
-#' @param scale_colours colours show pack_temp (0), pack_amps (1), pack_kW (2)
+#' @param scale_colours: "temp", "amps", or "kW"
 #'
 #' @returns an Environment
 #' @export
@@ -26,7 +26,7 @@ plot_volts <- function(m,
                      min_sgids = NULL,
                      max_sgids = NULL,
                      volts_per_cell = F,
-                     scale_colours = 0)
+                     scale_colours = "temp")
 {
   pd <- m$logdata |> arrange(date_time)
   # curiously, xts insists on UTC for stored dates & times
@@ -99,11 +99,11 @@ plot_volts <- function(m,
   cat("Min cell voltage:", min(pd$min_cp_m_v / 1000), "\n")
   cat("Max cell voltage:", max(pd$max_cp_m_v / 1000), "\n")
 
-  if (scale_colours == 0) {
+  if (scale_colours == "temp") {
     e <- ggplot(pd, aes(x = gids_scaled, y = volts)) +
       theme(palette.colour.continuous = "Okabe-Ito") +
       geom_point(aes(colour = pack_avg_temp))
-  } else if (scale_colours == 1) {
+  } else if (scale_colours == "amps") {
     e <- ggplot(pd, aes(x = gids_scaled, y = volts)) +
       theme(palette.colour.continuous = "Okabe-Ito") +
       geom_point(aes(colour = pack_amps))
