@@ -26,7 +26,7 @@
 #' @param polarisation_Rp in mOhms at 298.15K
 #' @param polarisation_R2 in mOhms at 298.15K
 #' @param arrhenius_R2, Arrhenius coefficient for R2
-#' @param impulse_frac, 0-1 dimensionless, to estimate impulse_q (trial)
+#' @param hysteresis, in mV
 #' @param lambda1_polarisation in s, decay rate of non-Faradaic polarisation
 #' @param lambda2_polarisation in s, decay rate of Faradaic polarisation
 #' @param lambda_module_to_ambient in hours
@@ -62,7 +62,7 @@ predict_temp <- function(tmodel = NULL,
                          entropic_h2 = NA,
                          polarisation_Rp = NA,
                          polarisation_R2 = NA,
-                         impulse_frac = 0.08, # trial
+                         hysteresis = 25, # trial
                          lambda1_polarisation = NA,
                          lambda2_polarisation = NA,
                          lambda_module_to_ambient = NA,
@@ -159,6 +159,8 @@ predict_temp <- function(tmodel = NULL,
     m$parameters$effective_pack_resistance <- effective_pack_resistance
   if (!is.na(arrhenius_resistance))
     m$parameters$arrhenius_resistance <- arrhenius_resistance
+  if (!is.na(hysteresis))
+    m$parameters$hysteresis <- hysteresis
   if (!is.na(entropic_h1))
     m$parameters$entropic_h1 <- entropic_h1
   if (!is.na(entropic_v1))
@@ -191,6 +193,7 @@ predict_temp <- function(tmodel = NULL,
   # read a full set of params
   effective_pack_resistance <- m$parameters$effective_pack_resistance
   arrhenius_resistance <- m$parameters$arrhenius_resistance
+  hysteresis <- m$parameters$hysteresis
   entropic_h1 <- m$parameters$entropic_h1
   entropic_v1 <- m$parameters$entropic_v1
   entropic_h2 <- m$parameters$entropic_h2
@@ -216,10 +219,11 @@ predict_temp <- function(tmodel = NULL,
                ", R = ", round(effective_pack_resistance, 5),
                ", Rp = ", round(polarisation_Rp, 5),
                ", R2 = ", round(polarisation_R2, 5),
-               ",\n λp = ", round(lambda_module_to_ambient, 5), # passive cooling
+               ",\n λp = ", round(lambda_module_to_ambient, 5), # passive cool
                ", λa = ", round(lambda_module_AC_to_ambient, 5), # active A/C
                ", λt1 = ", round(lambda1_polarisation, 5),# RpC1 time-constant
                ", λt2 = ", round(lambda2_polarisation, 5), # R2C2 time-constant
+               ", hy = ", round(hysteresis, 5),
                ", fanp = ", round(fan_power, 5),
                ", COP = ", round(COP, 5),
                ", aR = ", round(arrhenius_resistance, 5),
@@ -248,6 +252,9 @@ predict_temp <- function(tmodel = NULL,
   polarisation_C2 <- lambda2_polarisation / (polarisation_R2 / 1000)
   # in F
   # n.b. we assume the capacitors in the EC are unaffected by temperature
+  hystV <- hysteresis / 1000
+  # in V
+  # n.b. we assume the hysteresis of the battery is unaffected by temperature
 
   #compute delta_t for runs of near-consecutive samples
   logtibble <- logtibble |>
@@ -701,19 +708,39 @@ predict_temp <- function(tmodel = NULL,
           (1 - ep2[j]) * prev_iv2 +
           ep2[j] * iv[j]
         # iv2 relaxes toward iv, at rate lambda2
-        iar2_prime[j] <- - (prev_iv2 - prev_prev_iv2) / r2[j]
-        # Ohm's Law, with sign change
-        prev_prev_iar1 <- prev_iar1
-        prev_iar1 <- iar1_prime[j] <-
-          ia[j] - iar2_prime[j] # conservation of current
+        prev_iar2 <- iar2_prime[j] <- (prev_prev_iv2 - prev_iv2) / r2[j]
+        # Ohm's Law, with sign change, for current conservation at C2
         prev_prev_iv1 <- prev_iv1
         prev_iv1 <- iv1_prime[j] <-
-          iv[j] + prev_iar1 * r1[j] # Ohm's Law, with sign change
+          (1 - ep1[j]) * prev_iv1 +
+          ep1[j] * (iv[j] + ia[j] * r1[j])
+        # v1 relaxes toward a voltage division of ia through R1-Rp
+        prev_iar1 <- iar1_prime[j] <- ia[j] + (prev_prev_iv1 - prev_iv1) / r1[j]
+        # Ohm's Law, with sign change, for current flow into/out of C1
+        delta_ocv <- ep1[j] * (iv[j] - prev_ocv + (ia[j] - prev_iar2) * reff[j])
+        # ocv relaxes toward a target of no polarisation currents
+        if (abs(prev_ocv + delta_ocv - prev_iv1) < hystV) {
+          ocv_prime[j] <- prev_ocv
+#            prev_iv1 + sign(prev_ocv - prev_iv1) * hystV
+          # the nonlinear (non-Tafel) response to a small overvoltage is
+          # modelled by pegging our estimate of ocv to v1 until 1) enough charge
+          # is accumulated on Cp to overwhelm the hysteresis, or 2) a
+          # large-enough excitation is injected into the Thevenin branch of our
+          # EC via i2.
+
+          # TODO: confirm that a very small charging current will eventually
+          # cause our OCV estimate to rise.
+        } else {
+          prev_ocv <- ocv_prime[j] <- prev_ocv + delta_ocv
+          # n.b. the linear response of the Thevenin branch (R1-Rp//C1) of our
+          # EC seems to be an adequate (Tafel) approximation to the full-cell
+          # behaviour of NMC811-graphite.  Other cell chemistries may require a
+          # more elaborate EC, e.g. a Butler-Volmer approximation, with its
+          # second time constant.
+        }
+
         prev_iarp <- iarp_prime[j] <-
-          (1 - ep1[j]) * prev_iarp + ep1[j] * prev_iar1
-        # iarp relaxes toward iar1 at rate lambda1
-        prev_ocv <- ocv_prime[j] <-
-          prev_iv1 + (prev_prev_iar1 + prev_iar1) / 2 * rp[j]
+          (prev_ocv - prev_iv1) / rp[j] # Ohm's Law, with sign change
       }
 
       delta_ocv_prime <-
@@ -875,7 +902,6 @@ predict_temp <- function(tmodel = NULL,
     pred_temp_v <- logtibble$pack_avg_temp
     heat_in_v <- logtibble$est_heating
     ambient_v <- logtibble$ambient
-    impulse_heat <- heat_in_v + EMA_param * ambient_v
 
     # the following is a manual tail-call optimisation of the recursive filter
     # $x_t = x_{t-1}(1-\lambda) + h_t + a_t \lambda$ where $x_t$ is the pack
@@ -884,16 +910,6 @@ predict_temp <- function(tmodel = NULL,
     # module to ambient (in units of the sampling interval, rather than seconds
     # or hours).
     for (i in seq(nsegments)[which(!segexclude)]) {
-
-#    lambda <- EMA_param[[wstart[i]]] # per-segment!
-     # if lambda were constant over a segment, stats::filter() would be
-     # elegant and efficiently-executed on any superscalar CPU, e.g.
-#    pred_temp[wstart[i]:wend[i]] <- stats::filter(
-#       impulse_heat[wstart[i]:wend[i]],
-#       filter = c(1 - lambda),
-#       method = "recursive",
-#       init = pred_temp_v[wstart[i]]
-#    )
 
       # A manual tail-call optimisation of an exponential smoothing filter with
       # non-constant lambda.  The loop-carried dependency makes this filter

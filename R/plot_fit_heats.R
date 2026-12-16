@@ -103,7 +103,9 @@ plot_fit_heats <- function(m,
       "\u2009h, λa = ",
       format(m$parameters$lambda_module_AC_to_ambient, digits = 3),
       # A/C
-      "\u2009h,\n    fanp = ",
+      "\u2009h, hyst = ",
+      format(m$parameters$hysteresis, digits = 3),
+      "\u2009mV,\n    fanp = ",
       format(m$parameters$fan_power, digits = 3),
       "\u2009W, COP = ",
       format(m$parameters$COP, digits = 3)

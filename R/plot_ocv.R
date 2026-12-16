@@ -109,9 +109,11 @@ plot_ocv <- function(m,
   }
 
   e + labs(
-    title = paste0(
+    title =
+      paste0(
+      "plot_ocv(",
       m$name,
-      ": from #",
+      "): from #",
       from_idx,
       " to #",
       to_idx,
@@ -123,17 +125,45 @@ plot_ocv <- function(m,
       min_SOH,
       ", ",
       max_SOH,
-      "),\nscaled GIDs in (",
+      "), scaled GIDs in (",
       round(min(pd$sGIDs), 1),
       ", ",
       round(max(pd$sGIDs), 1),
-      "), cell voltage in (",
-      min(pd$min_cp_m_v / 1000),
-      ", ",
-      max(pd$max_cp_m_v / 1000),
-      ")."
+      ").\n  R = ",
+      format(m$parameters$effective_pack_resistance, digits = 3),
+      # n.b. U+2009 is a thin space
+      "\u2009mΩ, Rp = ",
+      format(m$parameters$polarisation_Rp, digits = 3),
+      "\u2009mΩ, R2 = ",
+      format(m$parameters$polarisation_R2, digits = 3),
+      "\u2009mΩ, eh1 = ",
+      format(m$parameters$entropic_h1, digits = 3),
+      "\u2009V, eh2 = ",
+      format(m$parameters$entropic_h2, digits = 3),
+      "\u2009V, ev1 = ",
+      format(m$parameters$entropic_v1, digits = 1),
+      "\u2009V, λ1 = ",
+      round(m$parameters$lambda1_polarisation, 1),
+      "\u2009s, λ2 = ",
+      round(m$parameters$lambda2_polarisation, 1),
+      "\u2009s,\n  λp = ",
+      format(m$parameters$lambda_module_to_ambient, digits = 3), # passive
+      "\u2009h, λa = ",
+      format(m$parameters$lambda_module_AC_to_ambient, digits = 3), # A/C
+      "\u2009h, hyst = ",
+      format(m$parameters$hysteresis, digits = 3),
+      "\u2009mV, fanp = ",
+      format(m$parameters$fan_power, digits = 3),
+      "\u2009W, COP = ",
+      format(m$parameters$COP, digits = 3),
+      ", c = ",
+      format(m$parameters$heat_capacity, digits = 3),
+      "\u2009kJ/K, a1 = ",
+      format(m$parameters$arrhenius_resistance, digits = 3),
+      ", a2 = ",
+      format(m$parameters$arrhenius_R2, digits = 3)
     ),
     x = plot_by,
-    y = if (volts_per_cell) "Pack Voltage / 96" else "Pack Voltage"
+    y = if (volts_per_cell) "Pack OCV / 96" else "Pack OCV"
   )
 }

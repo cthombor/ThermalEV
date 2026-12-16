@@ -190,6 +190,7 @@ default_params <- function(m,
                          ifelse(m$capacity == 24, -3500, -3500),
                        heat_capacity =
                          ifelse(m$capacity == 24, 210, 234),
+                       hysteresis = 25,
                        entropic_h1 =
                          ifelse(m$capacity == 24, 6.77, 6.77),
                        entropic_v1 =
