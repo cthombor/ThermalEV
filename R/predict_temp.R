@@ -62,7 +62,7 @@ predict_temp <- function(tmodel = NULL,
                          entropic_h2 = NA,
                          polarisation_Rp = NA,
                          polarisation_R2 = NA,
-                         hysteresis = 25, # trial
+                         hysteresis = 180,
                          lambda1_polarisation = NA,
                          lambda2_polarisation = NA,
                          lambda_module_to_ambient = NA,
@@ -483,25 +483,19 @@ predict_temp <- function(tmodel = NULL,
       # TODO: Study the inaccuracies of soc-estimation by my VIVNE-supplied BMS.
 
       est_ocv_from_lSOC = f_soc_to_ocv(lSOC),
-      # est_delta_ocv = - pack_amps * sampling_interval *
-      #   f_ocv_to_dvdq(est_ocv_from_lSOC),
       # n.b. this is very inaccurate when driving (due to high-freq spikes in
       # pack_amps and pack_volts which are unrecorded in the 15-sec samplings)
-      est_delta_ocv_from_lSOC = est_ocv_from_lSOC -
-        lag(est_ocv_from_lSOC, default = first(est_ocv_from_lSOC)),
-      # lSOC has high resolution, but drifts significantly between
-      # recalibrations. This delta spikes every time lSOC is recalibrated, so
-      # must be used cautiously.
-      est_ocv_from_pack_behaviour = pack_volts +
+      hysteresis_correction = 0,
+      est_ocv_from_pack_behaviour = pack_volts + hysteresis_correction +
         pack_amps * effective_pack_resistance / 1000,
-      # an initial estimate, will be refined through simulation.  Assumes no
-      # polarisation currents and a pack temperature of 25 degrees. A more
-      # accurate initial estimate could be made by temperature-correcting Reff
-      # at the start of each predictive segment.
-      est_delta_ocv_from_pack_behaviour =
-        est_ocv_from_pack_behaviour -
-        lag(est_ocv_from_pack_behaviour,
-            default = first(est_ocv_from_pack_behaviour)),
+      # N.B. the inverted sign on pack_amps (negative when charging) is applied
+      # to the pack_amps, to obtain a naive initial estimation of the OCV.
+      # Throughout this simulation we use a "negative amps" convention, so Ohm's
+      # Law is E = -IR.  Below we'll use a temperature-corrected Thevenin
+      # equivalent circuit with a hysteresis correction, to estimate the
+      # polarisation currents of a Tafel model; and we have a second branch in
+      # our equivalent circuit to estimate the (time-decayed) impulse current
+      # into the Thevenin branch.
 
       est_entropic_heating_bursts = 0, # Ws of heat from phase changes
 
@@ -586,8 +580,11 @@ predict_temp <- function(tmodel = NULL,
         r1_tc = eff_packr_tc - rp_tc,
 
         l1_tc = arr_factor * lambda1_polarisation,
-        ep1_tc = min(1.0, delta_t / l1_tc),
-        # recomputed for each iteration, shifting as the pack temp evolves
+        ep1_tc = 1 - exp(- delta_t / l1_tc),
+        # n.b. recomputed for each iteration, shifting as the pack temp evolves
+        # n.b. a single-term Maclaurin expansion (e^x = 1 + x) is somewhat
+        # faster, but still requires a floating-point division to compute x; and
+        # the scalar loop below dominates the runtime.
 
         arr_factor2 =
           exp(arrhenius_R2 *
@@ -602,8 +599,12 @@ predict_temp <- function(tmodel = NULL,
         # the timing of pack heating by a matter of seconds.
 
         l2_tc = arr_factor2 * lambda2_polarisation,
-        ep2_tc = min(1.0, delta_t / l2_tc),
-        # n.b. the effective resistance for lambda2_polarisation is r2
+        ep2_tc = 1 - exp(- delta_t / l2_tc),
+        # n.b. the effective resistance for lambda2_polarisation is r2.
+        # Empirically: this time constant is short enough, relative to delta_t,
+        # that a single-term Maclaurin linearisation is annoyingly inaccurate as
+        # an estimation of lambda_2 in seconds.  The relaxation via an EMA is
+        # convergent if l2_tc > delta_t.
 
         delta_pack_volts = pack_volts -
           dplyr::lag(pack_volts, default = first(pack_volts)),
@@ -650,8 +651,10 @@ predict_temp <- function(tmodel = NULL,
       ep2 <- logtibble$ep2_tc[wstart[i]:wend[i]] # vector-valued
 
       est_ocv <- logtibble$est_ocv_from_pack_behaviour[wstart[i]:wend[i]]
-      delta_ocv <-
-        est_ocv - dplyr::lag(est_ocv, default = est_ocv[1])
+      delta_ocv <- est_ocv - dplyr::lag(est_ocv, default = est_ocv[1])
+      # a
+      hc <- logtibble$hysteresis_correction[wstart[i]:wend[i]]
+      # we retain hc for debugging and analytic purposes
 
       ah <- logtibble$a_hr[wstart[i]:wend[i]]
       bsoc <- logtibble$est_soc[wstart[i]:wend[i]] # "behavioural SOC"
@@ -685,15 +688,35 @@ predict_temp <- function(tmodel = NULL,
       # n.b. vectors with our suffix "_prime" are updates to state variables
 
       prev_iar1 <- ia[1]
-      prev_iarp <- prev_iar1 # no polarisation current
+      prev_iarp <- prev_iar1 # no polarisation current, zero voltage across Rp
       prev_iv1 <- iv[1] + prev_iar1 * r1[1]
+      prev_hyst_corr <- 0 # no hysteresis correction to the first OCV estimation
+      prev_ocv <- prev_iv1 + prev_hyst_corr
+      # n.b. I haven't yet found a coherent explanation of hysteresis in the
+      # literature on secondary storage cells, but I'm confident I'd find one if
+      # I searched at all carefully. My treatment here is based on the belief
+      # that a persistent hysteresis arises in the NMC811 cells of my
+      # aftermarket pack from the (temperature-dependent) spread in kinetic
+      # energy of the lithium ions. An reduction reaction will "tunnel" at an
+      # OCV below its activation energy, and an oxidation reaction will also
+      # proceed (at a reduced rate) at an OCV above its activation energy. An
+      # unbiased estimate of the OCV is the midpoint of this voltage range --
+      # which seems to be in the millivolt range at room temperature.  I note
+      # that a time-variant hysteresis is caused by the kinetics of ion
+      # transport in the electrolyte, whereby it may take hours (depending on
+      # the electrolyte, the ion, and the temperature) for the ionic
+      # concentrations to reach equilibrium in a resting cell.  I do not attempt
+      # to model this time-varying hysteresis, as I very much doubt my dataset
+      # would support any such analysis.  It would however be important to
+      # estimate this factor in any BMS which is estimating OCV (and thus SOC)
+      # from an equivalent circuit for predictive segments lasting more than an
+      # hour.
       prev_iv2 <- iv[1] # C2 at iv; zero voltage across R2
-      prev_ocv <- est_ocv[1]
       # n.b. Scalars with prefix "prev_" are loop-carried dependencies,
       # i.e. values computed in the previous iteration of the loop
       # (or in its initialisation), and which are updated in this iteration.
 
-      # n.b. The inner loop of our simulation is not vectorisable, but it could
+      # n.b. The inner loop of my simulation is not vectorisable, but it could
       # be executed efficiently in compiled code on any multiscalar CPU.  Its
       # kernel is the "adaptive simple exponential smoothing method" of equation
       # 1 in J. Forecast. 23, 385–404 (2004).  I'll leave it to the statistical
@@ -717,35 +740,55 @@ predict_temp <- function(tmodel = NULL,
         # v1 relaxes toward a voltage division of ia through R1-Rp
         prev_iar1 <- iar1_prime[j] <- ia[j] + (prev_prev_iv1 - prev_iv1) / r1[j]
         # Ohm's Law, with sign change, for current flow into/out of C1
-        delta_ocv <- ep1[j] * (iv[j] - prev_ocv + (ia[j] - prev_iar2) * reff[j])
-        # ocv relaxes toward a target of no polarisation currents
-        if (abs(prev_ocv + delta_ocv - prev_iv1) < hystV) {
-          ocv_prime[j] <- prev_ocv
-#            prev_iv1 + sign(prev_ocv - prev_iv1) * hystV
-          # the nonlinear (non-Tafel) response to a small overvoltage is
-          # modelled by pegging our estimate of ocv to v1 until 1) enough charge
-          # is accumulated on Cp to overwhelm the hysteresis, or 2) a
-          # large-enough excitation is injected into the Thevenin branch of our
-          # EC via i2.
-
-          # TODO: confirm that a very small charging current will eventually
-          # cause our OCV estimate to rise.
+        delta_ocv <- ep1[j] * (iv[j] -
+                                 prev_ocv +
+                                 (ia[j] - prev_iar2) * reff[j])
+        if (delta_ocv > 0) {
+          if (prev_hyst_corr < hystV) {
+            prev_hyst_corr <- prev_hyst_corr + delta_ocv
+            # ocv unchanged, delta absorbed in hysteresis
+          } else {
+            prev_ocv <- prev_ocv + delta_ocv + prev_hyst_corr - hystV
+            prev_hyst_corr <- hystV
+            # hyst_corr is now pegged at its max
+          }
         } else {
-          prev_ocv <- ocv_prime[j] <- prev_ocv + delta_ocv
-          # n.b. the linear response of the Thevenin branch (R1-Rp//C1) of our
-          # EC seems to be an adequate (Tafel) approximation to the full-cell
-          # behaviour of NMC811-graphite.  Other cell chemistries may require a
-          # more elaborate EC, e.g. a Butler-Volmer approximation, with its
-          # second time constant.
+          if (prev_hyst_corr > -hystV) {
+            prev_hyst_corr <- prev_hyst_corr + delta_ocv
+            # ocv unchanged, delta absorbed
+          } else {
+            prev_ocv <- prev_ocv + delta_ocv + prev_hyst_corr + hystV
+            prev_hyst_corr <- -hystV
+          }
         }
+        ocv_prime[j] <- prev_ocv
+        hc[j] <- prev_hyst_corr # retained for debugging/analytic purposes
+        # n.b. the linear (Tafel) response of the Thevenin branch (R1-Rp//C1) of
+        # our EC, with a sliding-window hysteresis correction, seems to be an
+        # adequate approximation to the polarisation behaviour of a
+        # NMC811-graphite, in response to the excitation modeled by the R2-C2
+        # branch of our EC.  Other cell chemistries may require a more elaborate
+        # EC.
+        #
+        # TODO: is there empirical support in my datasets for an Arrenhius
+        # reduction in hystV as the pack temperature rises?  HystV might be an
+        # activation energy away from the mean kinetic energy of the lithium
+        # ions, and if so I'd expect it to exhibit an inverse-exponential
+        # dependence on the absolute temperature of the pack.  A complication:
+        # the magnitude of hysteresis seems unlikely to be constant across the
+        # full range of SOC, given the non-negligible magnitude of the entropic
+        # shifts on the graphite anode.  Another complication: hysteresis in the
+        # graphite anode has a much smaller magnitude than voltage swings from
+        # variable loading on the pack, so it can be accurately estimated only
+        # if all larger factors are accurately modeled.  Another complication:
+        # because hysteresis acts as a low-pass filter on OCV fluctuations in
+        # sampled data, its effect can be distinguished from the low-pass RC
+        # filtering effects of an equivalent circuit only by its nonlinearity.
 
         prev_iarp <- iarp_prime[j] <-
           (prev_ocv - prev_iv1) / rp[j] # Ohm's Law, with sign change
       }
 
-      delta_ocv_prime <-
-        ocv_prime - dplyr::lag(ocv_prime, default = ocv_prime[1])
-      # This delta on ocv might be compared with delta_ocv_from_lSOC
       bsoc <- f_ocv_to_soc(ocv_prime) # our "behavioural" estimate of SOC
 
       electrode_phase <- ifelse(ocv_prime < entropic_v1, "H1", "H2")
@@ -800,7 +843,7 @@ predict_temp <- function(tmodel = NULL,
         # entropic phase changes
         ppat <- logtibble$pred_pack_avg_temp[wstart[i]:wend[i]]
         diagt <- tibble(dt, ia, iv, dv,
-                        est_ocv, ocv_prime,
+                        est_ocv, ocv_prime, hc,
                         iv1, iv1_prime,
                         iv2, iv2_prime,
                         iar1, iar1_prime,
@@ -835,8 +878,7 @@ predict_temp <- function(tmodel = NULL,
       # est heating (or cooling) from phase changes in electrodes
       logtibble$est_ocv_from_pack_behaviour[wstart[i]:wend[i]] <- ocv_prime
       # adjusted estimate of ocv
-      logtibble$est_delta_ocv_from_pack_behaviour[wstart[i]:wend[i]] <-
-        delta_ocv_prime
+      logtibble$hysteresis_correction[wstart[i]:wend[i]] <- hc
       logtibble$est_voltage_1[wstart[i]:wend[i]] <- iv1_prime
       logtibble$est_voltage_2[wstart[i]:wend[i]] <- iv2_prime
     }

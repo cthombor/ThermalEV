@@ -49,6 +49,7 @@ plot_volts_ts <- function(m,
     is.na(pd$pack_avg_temp) |
     is.na(pd$pack_amps) |
     is.na(pd$pack_volts) |
+    is.na(pd$est_ocv_from_pack_behaviour) |
     (pd$pack_volts == 0)
 # unreliable <- pd$segnum == 0
   wonky <- pd$pack_volts < 300
@@ -69,9 +70,9 @@ plot_volts_ts <- function(m,
         pack_volts - 350,
       #TODO: if volts_per_cell, change names so the legend isn't misleading
       'Est. OCV - 350' = if (volts_per_cell)
-        (est_ocv - 350) / 96
+        (est_ocv_from_pack_behaviour - 350) / 96
       else
-        est_ocv - 350,
+        est_ocv_from_pack_behaviour - 350,
       amps = if (volts_per_cell)
         pack_amps / 96
       else
@@ -95,7 +96,7 @@ plot_volts_ts <- function(m,
   pd <- pd |>
     select(date_time,
          'volts - 350',
-         # 'Est. OCV - 350',
+         'Est. OCV - 350',
          amps,
          # 'est. overvoltage * 10',
          cp_m_v_diff,

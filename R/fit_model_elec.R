@@ -43,6 +43,7 @@ fit_model_elec <- function(
     entropic_h1 = NA,
     entropic_h2 = NA,
     entropic_v1 = NA,
+    hysteresis = NA,
     ocv_relax = 1,
     gids_reserve = NA,
     heat_capacity = NA,
@@ -80,6 +81,7 @@ fit_model_elec <- function(
       entropic_h1 = x[6],
       entropic_h2 = x[7],
       entropic_v1 = ev1,
+      hysteresis = hy,
       gids_reserve = gr,
       heat_capacity = hc,
       lambda_module_to_ambient = lamb,
@@ -120,6 +122,8 @@ fit_model_elec <- function(
     m$parameters$entropic_h2 <- entropic_h2
   if (!is.na(entropic_v1))
     m$parameters$entropic_v1 <- entropic_v1
+  if (!is.na(hysteresis))
+    m$parameters$hysteresis <- hysteresis
   if (!is.na(gids_reserve))
     m$parameters$gids_reserve <- gids_reserve
   if (!is.na(heat_capacity))
@@ -146,6 +150,7 @@ fit_model_elec <- function(
   eh1 <- m$parameters$entropic_h1
   eh2 <- m$parameters$entropic_h2
   ev1 <- m$parameters$entropic_v1
+  hy <- m$parameters$hysteresis
   gr <- m$parameters$gids_reserve
   hc <- m$parameters$heat_capacity
   lamb <- m$parameters$lambda_module_to_ambient
@@ -222,6 +227,7 @@ fit_model_elec <- function(
     entropic_h1 = best_eh1,
     entropic_h2 = best_eh2,
     entropic_v1 = ev1,
+    hysteresis = hy,
     gids_reserve = gr,
     heat_capacity = hc,
     lambda_module_to_ambient = lamb,
@@ -248,6 +254,7 @@ fit_model_elec <- function(
       entropic_h1 = best_eh1,
       entropic_h2 = best_eh2,
       entropic_v1 = ev1,
+      hysteresis = hy,
       gids_reserve = gr,
       heat_capacity = hc,
       lambda_module_to_ambient = lamb,

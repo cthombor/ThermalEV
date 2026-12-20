@@ -133,7 +133,8 @@ plot_volts <- function(m,
       round(max(pd$gids_scaled), 1),
       ", ", min(pd$min_cp_m_v / 1000),
       " ≤ Cell Voltage ≤ ",
-      max(pd$max_cp_m_v / 1000)
+      max(pd$max_cp_m_v / 1000),
+      ", hyst = ", format(m$parameters$hysteresis, digits = 3), "\u2009mV"
     ),
     x = "GID / SOH",
     y = if (volts_per_cell)

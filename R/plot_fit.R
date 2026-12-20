@@ -40,6 +40,7 @@ plot_fit <- function(m,
   } else {
     pd <- plotdata |>
       slice(from_idx:to_idx) |>
+      filter_out(segnum == 0) |>
       mutate(pack_volts = ifelse(is.na(pack_volts),
                                  median(dplyr::lag(pack_volts),
                                         dplyr::lead(pack_volts),
@@ -109,9 +110,11 @@ plot_fit <- function(m,
           "\u2009s, λ2 = ",
           round(m$parameters$lambda2_polarisation, 1),
           "\u2009s,\n    λp = ",
-          format(m$parameters$lambda_module_to_ambient, digits = 3), # passive
+          format(m$parameters$lambda_module_to_ambient, digits = 3),
+          # passive
           "\u2009h, λa = ",
-          format(m$parameters$lambda_module_AC_to_ambient, digits = 3), # A/C
+          format(m$parameters$lambda_module_AC_to_ambient, digits = 3),
+          # A/C
           "\u2009h, hyst = ",
           format(m$parameters$hysteresis, digits = 3),
           "\u2009mV, fanp = ",

@@ -1,6 +1,7 @@
 #' plot_log: plots distance, elevation, speed, SOC; geolocates in title
 #'
 #' @param m a thmodel
+#' @param only_predictions T omits segnum==0, in which there are no predictions
 #' @param from_date starting date/time
 #' @param to_date ending date/time
 #' @param from_idx starting index in thmodel, ignored if !is.null(from_date)
@@ -11,8 +12,9 @@
 #'
 #' @examples
 #' plot_log(predict_temp())
-#' plot_log(predict_temp(), 1, 10)
+#' plot_log(predict_temp(), from_idx=1, to_idx=10)
 plot_log <- function(m,
+                     only_predictions = T,
                      from_date = NULL,
                      to_date = NULL,
                      from_idx = NULL,
@@ -37,7 +39,12 @@ plot_log <- function(m,
     warning("from_date is not before to_date")
   }
 
-  plotdata <- plotdata |> slice(from_idx:to_idx)
+  plotdata <- plotdata |>
+    slice(from_idx:to_idx)
+  if (only_predictions) {
+    plotdata <- plotdata |>
+      filter_out(segnum == 0)
+  }
 
   #n.b. In the unmunged LeafSpy csv logs, odo_km == 0 when the vehicle is not
   #in Drive. In the munged logs, odo_km == NA when the vehicle is not in Drive.
@@ -46,11 +53,10 @@ plot_log <- function(m,
 
   #n.b. I plot data from what LeafSpy describes as speed sensor 1 rather than
   #from the "sensor 2" or the GPS-reported speed. The GPS reports are
-  #incomplete, and I'd expect them to be inaccurate on curvy roads.  Empirical
-  #evidence strongly suggests to me that Speed2 is the (significantly
-  #over-reported) value reported on the dashboard, and that the smaller Speed1
-  #value is a best-effort estimation of speed (which I presume would be unbiased
-  #if the vehicle has stock wheels and newly-fitted tyres).
+  #incomplete.  Empirical evidence strongly suggests to me that Speed2 is the
+  #(significantly over-reported) value reported on the dashboard, and that the
+  #smaller Speed1 value is a best-effort estimation of speed (which I presume
+  #would be unbiased if the vehicle has stock wheels and newly-fitted tyres).
   x <- plotdata |>
     mutate(distance = odo_km - firstodo,
            'distance/10' = distance / 10,
